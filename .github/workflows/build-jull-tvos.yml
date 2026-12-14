@@ -1,0 +1,89 @@
+name: Build JULL tvOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      # المشروع يعتمد على ثلاث حزم محلية شقيقة بمسارات ../ — لذلك
+      # يُستنسخ المشروع في مجلد فرعي والحزم بجانبه في جذر مساحة العمل.
+      - name: Checkout JULL (Lume fork)
+        uses: actions/checkout@v4
+        with:
+          path: lume
+
+      # إن رُفع المشروع كملف ZIP واحد (من الجوال) فكّ ضغطه هنا
+      - name: Unzip project if uploaded as ZIP
+        working-directory: lume
+        run: |
+          if [ ! -d Lume.xcodeproj ] && [ -f JULL-Lume-v1.zip ]; then
+            unzip -q -o JULL-Lume-v1.zip
+          fi
+          ls
+
+      - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
+        run: |
+          git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
+          git clone --depth 1 https://github.com/bilipp/LumeRecorder.git LumeRecorder
+          git clone --depth 1 https://github.com/bilipp/LumeCloud.git LumeCloud
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      # مفاتيح اختيارية من GitHub Secrets — البناء يعمل بدونها،
+      # وتتدهور الميزات المرتبطة فقط (التقييمات/الرائج).
+      - name: Write .env from secrets (optional)
+        working-directory: lume
+        env:
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+        run: |
+          : > .env
+          if [ -n "$TMDB_ACCESS_TOKEN" ]; then echo "TMDB_ACCESS_TOKEN=$TMDB_ACCESS_TOKEN" >> .env; fi
+          if [ -n "$MDBLIST_API_KEY" ]; then echo "MDBLIST_API_KEY=$MDBLIST_API_KEY" >> .env; fi
+
+      - name: Build tvOS (unsigned)
+        working-directory: lume
+        run: |
+          xcodebuild build \
+            -project Lume.xcodeproj \
+            -scheme Lume \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM="" \
+            | tee build.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Package IPA
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*appletvos*" | head -n 1)
+          echo "App: $APP"
+          test -n "$APP"
+          mkdir -p Payload
+          cp -R "$APP" Payload/JULL.app
+          zip -qry JULL-tvOS-unsigned.ipa Payload
+          ls -lh JULL-tvOS-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JULL-tvOS-unsigned-ipa
+          path: JULL-tvOS-unsigned.ipa
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: lume/build.log
