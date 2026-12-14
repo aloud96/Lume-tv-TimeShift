@@ -51,7 +51,7 @@ jobs:
           if [ -n "$MDBLIST_API_KEY" ]; then echo "MDBLIST_API_KEY=$MDBLIST_API_KEY" >> .env; fi
 
       # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383):
-      # نفك الحزم أولاً ثم نفكك التعبير المعقد بأنواع صريحة
+      # نفك الحزم أولاً ثم نمنح صلاحية الكتابة ونفكك التعبير المعقد بأنواع صريحة
       - name: Resolve packages and patch AetherEngine
         working-directory: lume
         run: |
@@ -59,6 +59,7 @@ jobs:
             -project Lume.xcodeproj \
             -scheme Lume \
             -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages"
+          chmod -R u+w "$RUNNER_TEMP/SourcePackages/checkouts/AetherEngine"
           python3 - <<'PYEOF'
           import os, pathlib, re
           root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "SourcePackages/checkouts/AetherEngine/Sources/AetherEngine/Diagnostics/PerFrameBenchmark.swift"
@@ -76,6 +77,7 @@ jobs:
           )
           s2, n = pattern.subn(replacement, s)
           print("patched replacements:", n)
+          os.chmod(root, 0o644)
           root.write_text(s2)
           PYEOF
 
