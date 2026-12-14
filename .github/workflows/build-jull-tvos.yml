@@ -1,0 +1,386 @@
+name: Build JULL tvOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      # المشروع يعتمد على ثلاث حزم محلية شقيقة بمسارات ../ — لذلك
+      # يُستنسخ المشروع في مجلد فرعي والحزم بجانبه في جذر مساحة العمل.
+      - name: Checkout JULL (Lume fork)
+        uses: actions/checkout@v4
+        with:
+          path: lume
+
+      # إن رُفع المشروع كملف ZIP واحد (من الجوال) فكّ ضغطه هنا
+      - name: Unzip project if uploaded as ZIP
+        working-directory: lume
+        run: |
+          if [ ! -d Lume.xcodeproj ] && [ -f JULL-Lume-v1.zip ]; then
+            unzip -q -o JULL-Lume-v1.zip
+          fi
+          ls
+
+      - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
+        run: |
+          git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
+          git clone --depth 1 https://github.com/bilipp/LumeRecorder.git LumeRecorder
+          git clone --depth 1 https://github.com/bilipp/LumeCloud.git LumeCloud
+
+      - name: Select Xcode
+        run: |
+          ls /Applications | grep -i xcode || true
+          sudo xcode-select -s /Applications/Xcode.app
+          xcodebuild -version
+
+      # مفاتيح اختيارية من GitHub Secrets — البناء يعمل بدونها،
+      # وتتدهور الميزات المرتبطة فقط (التقييمات/الرائج).
+      - name: Write .env from secrets (optional)
+        working-directory: lume
+        env:
+          TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
+          MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+        run: |
+          : > .env
+          if [ -n "$TMDB_ACCESS_TOKEN" ]; then echo "TMDB_ACCESS_TOKEN=$TMDB_ACCESS_TOKEN" >> .env; fi
+          if [ -n "$MDBLIST_API_KEY" ]; then echo "MDBLIST_API_KEY=$MDBLIST_API_KEY" >> .env; fi
+
+      # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383)
+      - name: Resolve packages and patch AetherEngine
+        working-directory: lume
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Lume.xcodeproj \
+            -scheme Lume \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages"
+          chmod -R u+w "$RUNNER_TEMP/SourcePackages/checkouts/AetherEngine"
+          python3 - <<'PYEOF'
+          import os, pathlib, re
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "SourcePackages/checkouts/AetherEngine/Sources/AetherEngine/Diagnostics/PerFrameBenchmark.swift"
+          s = root.read_text()
+          pattern = re.compile(r"return nals\.flatMap \{ nal in.*?\]\s*\+ nal\s*\}", re.S)
+          replacement = (
+              "var packet: [UInt8] = []\n"
+              "        for nal in nals {\n"
+              "            let count: Int = nal.count\n"
+              "            packet += [UInt8(count >> 24 & 0xFF), UInt8(count >> 16 & 0xFF), "
+              "UInt8(count >> 8 & 0xFF), UInt8(count & 0xFF)]\n"
+              "            packet += nal\n"
+              "        }\n"
+              "        return packet"
+          )
+          s2, n = pattern.subn(replacement, s)
+          s2, n2 = re.subn(
+              r"steps\.map\s*\{\s*\$0\[keyPath:\s*(\w+)\]\s*\}",
+              r"({ nonisolated(unsafe) let _k = \1; return steps.map { $0[keyPath: _k] } })()",
+              s2
+          )
+          print("patched replacements:", n, "keyPath isolation patches:", n2)
+          os.chmod(root, 0o644)
+          root.write_text(s2)
+          PYEOF
+
+      # إصلاح تعارض playerVolume، واختيارية VLCMedia، وتعطيل CloudKit بأمان
+      # دون المساس بأنواع مثل NSPersistentCloudKitContainerOptions أو .Event
+      - name: Patch Lume Swift files and disable CloudKit container crash
+        run: |
+          python3 - <<'PYEOF'
+          import os, pathlib, re
+
+          def replace_balanced_call(text, func_name, replacement):
+              pattern = re.compile(r"\b" + re.escape(func_name) + r"\s*\(")
+              out = []
+              pos = 0
+              while True:
+                  m = pattern.search(text, pos)
+                  if not m:
+                      out.append(text[pos:])
+                      break
+                  out.append(text[pos:m.start()])
+                  i = m.end() - 1
+                  depth = 0
+                  while i < len(text):
+                      ch = text[i]
+                      if ch == "(":
+                          depth += 1
+                      elif ch == ")":
+                          depth -= 1
+                          if depth == 0:
+                              i += 1
+                              break
+                      i += 1
+                  out.append(replacement)
+                  pos = i
+              return "".join(out)
+
+          vol_file = pathlib.Path("lume/Lume/Views/Player/KSPlayerEngineView+Volume.swift")
+          if vol_file.exists():
+              s = vol_file.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  r"guard\s+state\s*==\s*\.readyToPlay\s*\|\|\s*state\s*==\s*\.bufferFinished,\s*let\s+playerVolume\s+else\s*\{\s*return\s*\}\s*\n\s*coordinator\.applyUserVolume\([^\n]*\)",
+                  re.S
+              )
+              s2, n = pattern.subn("return // Patched: playerVolume modifier collision", s)
+              print("Patched KSPlayerEngineView+Volume.swift replacements:", n)
+              if n > 0:
+                  os.chmod(vol_file, 0o644)
+                  vol_file.write_text(s2, encoding="utf-8")
+
+          comm_file = pathlib.Path("lume/Lume/Views/Player/CommentatorOverlay.swift")
+          if comm_file.exists():
+              s = comm_file.read_text(encoding="utf-8")
+              s2 = s.replace("media.addOption(", "media?.addOption(")
+              if s2 != s:
+                  os.chmod(comm_file, 0o644)
+                  comm_file.write_text(s2, encoding="utf-8")
+                  print("Patched CommentatorOverlay.swift: media?.addOption(")
+
+          for base in ["lume", "LumeCloud", "LumeEngine"]:
+              base_path = pathlib.Path(base)
+              if not base_path.exists():
+                  continue
+              for swift_file in base_path.rglob("*.swift"):
+                  try:
+                      orig = swift_file.read_text(encoding="utf-8")
+                  except Exception:
+                      continue
+                  patched = orig
+                  patched = re.sub(
+                      r"\bNSPersistentCloudKitContainer\b(?!\s*\.)",
+                      "NSPersistentContainer",
+                      patched
+                  )
+                  patched = replace_balanced_call(
+                      patched,
+                      "NSPersistentCloudKitContainerOptions",
+                      "nil"
+                  )
+                  patched = re.sub(
+                      r"(cloudKitDatabase\s*:\s*)\.private\([^)]*\)",
+                      r"\1.none",
+                      patched
+                  )
+                  patched = re.sub(
+                      r"(cloudKitDatabase\s*:\s*)\.automatic\b",
+                      r"\1.none",
+                      patched
+                  )
+                  patched = re.sub(
+                      r"^(\s*)(.*\.initializeCloudKitSchema\(.*)$",
+                      r"\1// Patched: \2",
+                      patched,
+                      flags=re.M
+                  )
+                  if patched != orig:
+                      os.chmod(swift_file, 0o644)
+                      swift_file.write_text(patched, encoding="utf-8")
+                      print("Disabled CloudKit store in:", swift_file)
+          PYEOF
+
+      # استبدال أيقونة التطبيق فقط بلوقو JULL الأصلي مع الإبقاء على صورة Top Shelf الأصلية لتطبيق Lume
+      - name: Apply JULL App Icon only (keep original Lume Top Shelf)
+        run: |
+          swift - <<'SWIFT'
+          import AppKit
+          import Foundation
+
+          let fm = FileManager.default
+          let rootURL = URL(fileURLWithPath: "lume")
+
+          let preferredNames = [
+              "JULL-AppIcon-1280x768.png",
+              "logo.png", "logo.jpg", "logo.jpeg",
+              "Logo.png", "Logo.jpg", "Logo.jpeg"
+          ]
+          var logoURL: URL? = nil
+          for name in preferredNames {
+              let candidate = rootURL.appendingPathComponent(name)
+              if fm.fileExists(atPath: candidate.path) {
+                  logoURL = candidate
+                  break
+              }
+          }
+          if logoURL == nil, let items = try? fm.contentsOfDirectory(at: rootURL, includingPropertiesForKeys: nil) {
+              logoURL = items.first { url in
+                  let ext = url.pathExtension.lowercased()
+                  return ["png", "jpg", "jpeg"].contains(ext)
+              }
+          }
+
+          guard let foundLogo = logoURL, let srcImage = NSImage(contentsOf: foundLogo) else {
+              print("No custom logo file found in repo root; keeping existing app icon.")
+              exit(0)
+          }
+
+          print("Using exact JULL logo file:", foundLogo.lastPathComponent)
+
+          // استخراج لون الخلفية من الزاوية لتمديدها بسلاسة في جميع مقاسات Apple TV دون قص اللوقو
+          var edgeColor = NSColor.white
+          if let tiff = srcImage.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+             let c = rep.colorAt(x: 2, y: 2) {
+              edgeColor = c
+          }
+
+          func renderFittedLogo(width: Int, height: Int) -> Data? {
+              guard let rep = NSBitmapImageRep(
+                  bitmapDataPlanes: nil,
+                  pixelsWide: width,
+                  pixelsHigh: height,
+                  bitsPerSample: 8,
+                  samplesPerPixel: 3,
+                  hasAlpha: false,
+                  isPlanar: false,
+                  colorSpaceName: .deviceRGB,
+                  bytesPerRow: 0,
+                  bitsPerPixel: 0
+              ) else { return nil }
+              rep.size = NSSize(width: width, height: height)
+
+              NSGraphicsContext.saveGraphicsState()
+              if let ctx = NSGraphicsContext(bitmapImageRep: rep) {
+                  NSGraphicsContext.current = ctx
+                  ctx.imageInterpolation = .high
+                  edgeColor.setFill()
+                  NSRect(x: 0, y: 0, width: width, height: height).fill()
+
+                  let sw = srcImage.size.width
+                  let sh = srcImage.size.height
+                  let scale = min(CGFloat(width) / sw, CGFloat(height) / sh)
+                  let dw = sw * scale
+                  let dh = sh * scale
+                  let drawRect = NSRect(
+                      x: (CGFloat(width) - dw) / 2.0,
+                      y: (CGFloat(height) - dh) / 2.0,
+                      width: dw,
+                      height: dh
+                  )
+                  srcImage.draw(in: drawRect, from: NSRect(origin: .zero, size: srcImage.size), operation: .copy, fraction: 1.0)
+              }
+              NSGraphicsContext.restoreGraphicsState()
+              return rep.representation(using: .png, properties: [:])
+          }
+
+          func renderTransparent(width: Int, height: Int) -> Data? {
+              guard let rep = NSBitmapImageRep(
+                  bitmapDataPlanes: nil,
+                  pixelsWide: width,
+                  pixelsHigh: height,
+                  bitsPerSample: 8,
+                  samplesPerPixel: 4,
+                  hasAlpha: true,
+                  isPlanar: false,
+                  colorSpaceName: .deviceRGB,
+                  bytesPerRow: 0,
+                  bitsPerPixel: 0
+              ) else { return nil }
+              rep.size = NSSize(width: width, height: height)
+              return rep.representation(using: .png, properties: [:])
+          }
+
+          if let enumerator = fm.enumerator(at: rootURL, includingPropertiesForKeys: nil) {
+              for case let fileURL as URL in enumerator {
+                  guard fileURL.lastPathComponent == "Contents.json" else { continue }
+                  let fullPath = fileURL.path
+                  let lowerPath = fullPath.lowercased()
+                  let isTopShelf = lowerPath.contains("top shelf") || lowerPath.contains("topshelf")
+                  guard !isTopShelf else {
+                      print("Skipping Top Shelf asset (keeping original Lume Top Shelf):", fullPath)
+                      continue
+                  }
+                  let isAppIcon = lowerPath.contains(".appiconset") || lowerPath.contains("app icon") || lowerPath.contains("appicon")
+                  guard isAppIcon else { continue }
+
+                  let isUpperStackLayer = fullPath.contains("Middle.imagestacklayer") || fullPath.contains("Front.imagestacklayer")
+                  guard let data = try? Data(contentsOf: fileURL),
+                        let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                        let images = json["images"] as? [[String: Any]] else { continue }
+
+                  let folderURL = fileURL.deletingLastPathComponent()
+                  for item in images {
+                      guard let filename = item["filename"] as? String else { continue }
+                      let targetPNG = folderURL.appendingPathComponent(filename)
+
+                      var pxW = 0
+                      var pxH = 0
+                      if let existing = NSImage(contentsOf: targetPNG),
+                         let firstRep = existing.representations.first,
+                         firstRep.pixelsWide > 0 && firstRep.pixelsHigh > 0 {
+                          pxW = firstRep.pixelsWide
+                          pxH = firstRep.pixelsHigh
+                      } else if let sizeStr = item["size"] as? String {
+                          let parts = sizeStr.split(separator: "x").compactMap { Int($0) }
+                          let scaleStr = (item["scale"] as? String ?? "1x").replacingOccurrences(of: "x", with: "")
+                          let scale = Int(scaleStr) ?? 1
+                          if parts.count == 2 {
+                              pxW = parts[0] * scale
+                              pxH = parts[1] * scale
+                          }
+                      }
+                      guard pxW > 0 && pxH > 0 else { continue }
+
+                      let outData = isUpperStackLayer ? renderTransparent(width: pxW, height: pxH) : renderFittedLogo(width: pxW, height: pxH)
+                      if let pngData = outData {
+                          try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetPNG.path)
+                          try? pngData.write(to: targetPNG)
+                          print("Updated asset:", targetPNG.path, "(\(pxW)x\(pxH))")
+                      }
+                  }
+              }
+          }
+          SWIFT
+
+      # تعطيل تحسينات SIL الهجومية (-Onone) لتفادي انهيار swift-frontend (EarlyPerfInliner)
+      # في Xcode 26.6 أثناء ترجمة HueSourceRouter بوضع Release مع الإبقاء على إعدادات Release
+      - name: Build tvOS Release (unsigned)
+        working-directory: lume
+        run: |
+          xcodebuild build \
+            -project Lume.xcodeproj \
+            -scheme Lume \
+            -configuration Release \
+            -destination 'generic/platform=tvOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_DEBUG_DYLIB=NO \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            SWIFT_CROSS_MODULE_OPTIMIZATION=NO \
+            | tee build.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Package IPA
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*Release-appletvos*" | head -n 1)
+          if [ -z "$APP" ]; then
+            APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*appletvos*" | head -n 1)
+          fi
+          echo "App: $APP"
+          test -n "$APP"
+          rm -rf Payload JULL-tvOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/JULL.app
+          rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
+          zip -qry JULL-tvOS-unsigned.ipa Payload
+          ls -lh JULL-tvOS-unsigned.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: JULL-tvOS-unsigned-ipa
+          path: JULL-tvOS-unsigned.ipa
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: lume/build.log
