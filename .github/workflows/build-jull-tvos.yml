@@ -82,10 +82,12 @@ jobs:
           PYEOF
 
       # إصلاح تعارض اسم playerVolume في KSPlayerEngineView+Volume.swift
-      - name: Patch KSPlayerEngineView+Volume.swift
+      # وإصلاح optional unwrapping لـ VLCMedia? في CommentatorOverlay.swift
+      - name: Patch Lume Swift files
         run: |
           python3 - <<'PYEOF'
           import os, pathlib, re
+
           vol_file = pathlib.Path("lume/Lume/Views/Player/KSPlayerEngineView+Volume.swift")
           if vol_file.exists():
               s = vol_file.read_text(encoding="utf-8")
@@ -98,6 +100,15 @@ jobs:
               if n > 0:
                   os.chmod(vol_file, 0o644)
                   vol_file.write_text(s2, encoding="utf-8")
+
+          comm_file = pathlib.Path("lume/Lume/Views/Player/CommentatorOverlay.swift")
+          if comm_file.exists():
+              s = comm_file.read_text(encoding="utf-8")
+              s2 = s.replace("media.addOption(", "media?.addOption(")
+              if s2 != s:
+                  os.chmod(comm_file, 0o644)
+                  comm_file.write_text(s2, encoding="utf-8")
+                  print("Patched CommentatorOverlay.swift: media?.addOption(")
           PYEOF
 
       - name: Build tvOS (unsigned)
