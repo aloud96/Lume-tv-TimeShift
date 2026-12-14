@@ -261,7 +261,9 @@ struct CommentatorOverlay: View {
     @FocusState private var closeFocused: Bool
 
     var body: some View {
-        ZStack(alignment: .topTrailing) {
+        // زر المعلّق أسفل الشاشة ضمن منطقة التحكم، لا مقترحاً في الأعلى:
+        // يختاره عبدالرحمن متى أراد بالريموت.
+        ZStack(alignment: .bottom) {
             Color.clear
                 .allowsHitTesting(false)
 
@@ -287,7 +289,13 @@ struct CommentatorOverlay: View {
                     .background(.ultraThinMaterial, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .padding(36)
+                // فوق شريط تحكم المشغّل السفلي مباشرة (عنوان + شريط
+                // تقدم + صف أزرار) حتى لا يتراكب معه، وفي الأسفل دائماً.
+                #if os(tvOS)
+                    .padding(.bottom, 320)
+                #else
+                    .padding(.bottom, 90)
+                #endif
             }
         }
         #if canImport(UIKit)
