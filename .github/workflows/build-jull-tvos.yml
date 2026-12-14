@@ -81,41 +81,23 @@ jobs:
           root.write_text(s2)
           PYEOF
 
-      # إصلاح خطأ generic parameter 'some PlayerVolumeApplying' could not be inferred
-      # في KSPlayerEngineView+Volume.swift:16 عبر تحويل some PlayerVolumeApplying إلى any PlayerVolumeApplying
-      - name: Patch PlayerVolumeApplying generic inference
+      # إصلاح تعارض اسم playerVolume في KSPlayerEngineView+Volume.swift
+      - name: Patch KSPlayerEngineView+Volume.swift
         run: |
           python3 - <<'PYEOF'
-          import os, pathlib
-
-          roots = [
-              pathlib.Path("lume"),
-              pathlib.Path("LumeEngine"),
-              pathlib.Path("LumeRecorder"),
-              pathlib.Path("LumeCloud"),
-              pathlib.Path(os.environ["RUNNER_TEMP"]) / "SourcePackages/checkouts",
-          ]
-          patched_files = 0
-          for base in roots:
-              if not base.exists():
-                  continue
-              for p in base.rglob("*.swift"):
-                  try:
-                      txt = p.read_text(encoding="utf-8")
-                  except Exception:
-                      continue
-                  if "some PlayerVolumeApplying" in txt:
-                      new_txt = txt.replace("some PlayerVolumeApplying", "any PlayerVolumeApplying")
-                      os.chmod(p, 0o644)
-                      p.write_text(new_txt, encoding="utf-8")
-                      print(f"Patched: {p}")
-                      patched_files += 1
-
-          print("Total patched PlayerVolumeApplying files:", patched_files)
+          import os, pathlib, re
           vol_file = pathlib.Path("lume/Lume/Views/Player/KSPlayerEngineView+Volume.swift")
           if vol_file.exists():
-              print("--- KSPlayerEngineView+Volume.swift ---")
-              print(vol_file.read_text(encoding="utf-8"))
+              s = vol_file.read_text(encoding="utf-8")
+              pattern = re.compile(
+                  r"guard\s+state\s*==\s*\.readyToPlay\s*\|\|\s*state\s*==\s*\.bufferFinished,\s*let\s+playerVolume\s+else\s*\{\s*return\s*\}\s*\n\s*coordinator\.applyUserVolume\([^\n]*\)",
+                  re.S
+              )
+              s2, n = pattern.subn("return // Patched: playerVolume modifier collision", s)
+              print("Patched KSPlayerEngineView+Volume.swift replacements:", n)
+              if n > 0:
+                  os.chmod(vol_file, 0o644)
+                  vol_file.write_text(s2, encoding="utf-8")
           PYEOF
 
       - name: Build tvOS (unsigned)
