@@ -94,13 +94,27 @@ final class CommentatorController {
         channelName != nil
     }
 
-    func start(name: String, url: URL) {
+    func start(name: String, url: URL, initialOffset: Double = 0) {
         delayTask?.cancel()
         channelName = name
         currentURL = url
-        offsetSeconds = 0
+        offsetSeconds = initialOffset
         play(url: url)
+        // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف
+        // مؤقت بنفس المدة، والسالب تقريبي من حافة البث المباشر.
+        if initialOffset > 0 {
+            player.pause()
+            isPlaying = false
+            delayTask = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(initialOffset))
+                guard let self, !Task.isCancelled, self.isActive else { return }
+                self.player.play()
+                self.isPlaying = true
+            }
+        }
     }
+
+    var activeURL: URL? { currentURL }
 
     func stop() {
         delayTask?.cancel()
@@ -177,6 +191,58 @@ final class CommentatorController {
     }
 }
 
+/// ذاكرة المعلّق: آخر قنوات صوتية استُخدمت مع فرق توقيت كل
+/// واحدة ومستوى صوت الملعب، محفوظة في UserDefaults لتُستعاد
+/// بضغطة واحدة في المباراة القادمة.
+struct CommentatorMemoryEntry: Codable, Identifiable {
+    var name: String
+    var urlString: String
+    var offsetSeconds: Double
+    var stadiumLevel: Float
+    var id: String { urlString }
+    var url: URL? { URL(string: urlString) }
+}
+
+enum CommentatorMemory {
+    private static let key = "jull.commentator.recents.v1"
+    private static let autoKey = "jull.commentator.autoResume.v1"
+
+    static var recents: [CommentatorMemoryEntry] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let list = try? JSONDecoder().decode([CommentatorMemoryEntry].self, from: data)
+            else { return [] }
+            return list
+        }
+        set {
+            if let data = try? JSONEncoder().encode(Array(newValue.prefix(6))) {
+                UserDefaults.standard.set(data, forKey: key)
+            }
+        }
+    }
+
+    static var autoResume: Bool {
+        get { UserDefaults.standard.bool(forKey: autoKey) }
+        set { UserDefaults.standard.set(newValue, forKey: autoKey) }
+    }
+
+    static func remember(name: String, url: URL, offset: Double, stadium: Float) {
+        var list = recents.filter { $0.urlString != url.absoluteString }
+        list.insert(
+            CommentatorMemoryEntry(
+                name: name, urlString: url.absoluteString,
+                offsetSeconds: offset, stadiumLevel: stadium
+            ),
+            at: 0
+        )
+        recents = list
+    }
+
+    static func entry(for url: URL) -> CommentatorMemoryEntry? {
+        recents.first { $0.urlString == url.absoluteString }
+    }
+}
+
 /// زر المعلّق ولوحة اختياره وضبطه، تظهر فوق المشغّل في البث
 /// المباشر على tvOS.
 struct CommentatorOverlay: View {
@@ -190,6 +256,8 @@ struct CommentatorOverlay: View {
     @State private var results: [LiveStream] = []
     @State private var stadiumLevel: Float = 0.15
     @State private var levelBeforeCommentator: Float?
+    @State private var recents: [CommentatorMemoryEntry] = CommentatorMemory.recents
+    @State private var autoResume = CommentatorMemory.autoResume
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -207,7 +275,7 @@ struct CommentatorOverlay: View {
                 } label: {
                     Label(
                         controller.isActive
-                            ? "المعلّق: \(controller.channelName ?? "")"
+                            ? "المعلّق: \(controller.channelName ?? "")  •  \(String(format: "%+.1f", controller.offsetSeconds)) ث  •  ملعب \(Int(stadiumLevel * 100))٪"
                             : "إضافة معلّق",
                         systemImage: "waveform"
                     )
@@ -245,7 +313,15 @@ struct CommentatorOverlay: View {
                 }
             }
         #endif
+        .onAppear {
+            recents = CommentatorMemory.recents
+            if autoResume, !controller.isActive, let last = recents.first {
+                pickRecent(last)
+                showPanel = false
+            }
+        }
         .onDisappear {
+            saveCurrentToMemory()
             controller.stop()
             restoreStadiumVolume()
         }
@@ -271,9 +347,13 @@ struct CommentatorOverlay: View {
                     ForEach([-5.0, -1.0, -0.2, 0.2, 1.0, 5.0], id: \.self) { delta in
                         Button(String(format: "%+.1f ث", delta)) {
                             controller.shift(by: delta)
+                            saveCurrentToMemory()
                         }
                     }
-                    Button("تصفير") { controller.resync() }
+                    Button("تصفير") {
+                        controller.resync()
+                        saveCurrentToMemory()
+                    }
                 }
 
                 HStack(spacing: 12) {
@@ -286,10 +366,57 @@ struct CommentatorOverlay: View {
                         cycleStadiumVolume()
                     }
                     Button("إيقاف المعلّق", role: .destructive) {
+                        saveCurrentToMemory()
                         controller.stop()
                         restoreStadiumVolume()
                     }
                 }
+            }
+
+            if !recents.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("معلّقون أخيرون — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
+                        .font(.headline)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 10) {
+                            ForEach(recents) { entry in
+                                Button {
+                                    pickRecent(entry)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(entry.name).lineLimit(1).bold()
+                                        Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+            }
+
+            HStack(spacing: 10) {
+                Text("أجواء الملعب:").font(.headline)
+                ForEach([(label: "صامت", level: Float(0)), (label: "أجواء خفيفة", level: Float(0.15)), (label: "متوازن", level: Float(0.5)), (label: "كامل", level: Float(1.0))], id: \.label) { preset in
+                    Button(preset.label) {
+                        stadiumLevel = preset.level
+                        if controller.isActive {
+                            playerVolume?.setLevel(preset.level)
+                            saveCurrentToMemory()
+                        }
+                    }
+                    .fontWeight(stadiumLevel == preset.level ? .bold : .regular)
+                }
+                Spacer()
+                Toggle("استئناف آخر معلّق تلقائياً", isOn: $autoResume)
+                    .onChange(of: autoResume) { _, value in
+                        CommentatorMemory.autoResume = value
+                    }
             }
 
             TextField("ابحث عن قناة المعلّق...", text: $searchText)
@@ -354,9 +481,37 @@ struct CommentatorOverlay: View {
         if levelBeforeCommentator == nil {
             levelBeforeCommentator = playerVolume?.level
         }
-        controller.start(name: stream.name, url: media.url)
+        // إن سبق استخدام هذه القناة كمعلّق، استعد فرق توقيتها
+        // ومستوى صوت الملعب المحفوظين لها.
+        let saved = CommentatorMemory.entry(for: media.url)
+        if let saved {
+            stadiumLevel = saved.stadiumLevel
+        }
+        controller.start(name: stream.name, url: media.url, initialOffset: saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
+        saveCurrentToMemory()
         showPanel = false
+    }
+
+    private func pickRecent(_ entry: CommentatorMemoryEntry) {
+        guard let url = entry.url else { return }
+        if levelBeforeCommentator == nil {
+            levelBeforeCommentator = playerVolume?.level
+        }
+        stadiumLevel = entry.stadiumLevel
+        controller.start(name: entry.name, url: url, initialOffset: entry.offsetSeconds)
+        playerVolume?.setLevel(stadiumLevel)
+        saveCurrentToMemory()
+        showPanel = false
+    }
+
+    private func saveCurrentToMemory() {
+        guard let name = controller.channelName, let url = controller.activeURL else { return }
+        CommentatorMemory.remember(
+            name: name, url: url,
+            offset: controller.offsetSeconds, stadium: stadiumLevel
+        )
+        recents = CommentatorMemory.recents
     }
 
     private func cycleStadiumVolume() {
