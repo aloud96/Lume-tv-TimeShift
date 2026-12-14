@@ -132,6 +132,38 @@ jobs:
           print("All API-keys patches applied")
           PYEOF
 
+      # إصلاح اتجاهات الريموت أثناء تصفح القنوات: فوق للصف اللي فوق وتحت للصف اللي تحت
+      # وضع Lume الافتراضي (channelUpDown) يجعل فوق ينتقل للقناة التالية في القائمة،
+      # فيقرأ كأنه معكوس. الافتراضي في JULL هو ترتيب القائمة، وبمفتاح تخزين جديد
+      # حتى لا تبقى قيمة قديمة محفوظة تعيد الانعكاس. الخيار يبقى في الإعدادات.
+      - name: Fix inverted up/down channel surfing default
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"PATCH FAILED {rel}: expected 1 occurrence, found {n} for: {old[:80]!r}")
+              p.write_text(s.replace(old, new))
+              print("patched", rel, ":", old.strip()[:60])
+
+          nav = "Lume/Services/Player/LiveChannelNavigator.swift"
+          patch(nav,
+                "    /// The channel rocker, which is how in-player surfing has always behaved.\n"
+                "    static let `default` = LiveSurfMode.channelUpDown\n",
+                "    /// List order, so up moves to the row above and down to the row\n"
+                "    /// below, matching every other up/down handler in the app.\n"
+                "    static let `default` = LiveSurfMode.listOrder\n")
+          patch("Lume/Services/Player/PlayerSettings.swift",
+                '    static let liveSurfModeKey = "player.liveSurfMode"\n',
+                '    static let liveSurfModeKey = "player.liveSurfMode.v2"\n')
+          print("Up/down channel surfing default fixed to list order")
+          PYEOF
+
       # إعادة تسمية Lume Pro إلى JULL Pro في النصوص الظاهرة للمستخدم
       - name: Rename Lume Pro to JULL Pro in user-visible strings
         working-directory: lume
@@ -351,6 +383,35 @@ jobs:
 
           print("Using exact JULL logo file:", foundLogo.lastPathComponent)
 
+          // قصّ هوامش الشعار البيضاء حتى يظهر كبيراً في أيقونة tvOS
+          var logoImage = srcImage
+          if let tiff = srcImage.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+              var minX = rep.pixelsWide, maxX = -1, minY = rep.pixelsHigh, maxY = -1
+              for y in stride(from: 0, to: rep.pixelsHigh, by: 2) {
+                  for x in stride(from: 0, to: rep.pixelsWide, by: 2) {
+                      if let c = rep.colorAt(x: x, y: y), c.brightnessComponent < 0.8 {
+                          minX = min(minX, x); maxX = max(maxX, x)
+                          minY = min(minY, y); maxY = max(maxY, y)
+                      }
+                  }
+              }
+              if maxX > minX && maxY > minY {
+                  let padX = Int(Double(maxX - minX) * 0.08) + 2
+                  let padY = Int(Double(maxY - minY) * 0.08) + 2
+                  let x0 = max(0, minX - padX), x1 = min(rep.pixelsWide, maxX + padX)
+                  let y0 = max(0, minY - padY), y1 = min(rep.pixelsHigh, maxY + padY)
+                  // إحداثيات NSImage من الأسفل، وcolorAt من الأعلى
+                  let cropRect = NSRect(x: CGFloat(x0), y: CGFloat(rep.pixelsHigh - y1),
+                                        width: CGFloat(x1 - x0), height: CGFloat(y1 - y0))
+                  let cropped = NSImage(size: cropRect.size)
+                  cropped.lockFocus()
+                  srcImage.draw(in: NSRect(origin: .zero, size: cropRect.size), from: cropRect, operation: .copy, fraction: 1.0)
+                  cropped.unlockFocus()
+                  logoImage = cropped
+                  print("Logo cropped to", Int(cropRect.width), "x", Int(cropRect.height))
+              }
+          }
+
           // استخراج لون الخلفية من الزاوية لتمديدها بسلاسة في جميع مقاسات Apple TV دون قص اللوقو
           var edgeColor = NSColor.white
           if let tiff = srcImage.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
@@ -380,9 +441,9 @@ jobs:
                   edgeColor.setFill()
                   NSRect(x: 0, y: 0, width: width, height: height).fill()
 
-                  let sw = srcImage.size.width
-                  let sh = srcImage.size.height
-                  let scale = min(CGFloat(width) / sw, CGFloat(height) / sh)
+                  let sw = logoImage.size.width
+                  let sh = logoImage.size.height
+                  let scale = min(CGFloat(width) / sw, CGFloat(height) / sh) * 0.92
                   let dw = sw * scale
                   let dh = sh * scale
                   let drawRect = NSRect(
@@ -391,7 +452,7 @@ jobs:
                       width: dw,
                       height: dh
                   )
-                  srcImage.draw(in: drawRect, from: NSRect(origin: .zero, size: srcImage.size), operation: .copy, fraction: 1.0)
+                  logoImage.draw(in: drawRect, from: NSRect(origin: .zero, size: logoImage.size), operation: .copy, fraction: 1.0)
               }
               NSGraphicsContext.restoreGraphicsState()
               return rep.representation(using: .png, properties: [:])
@@ -411,6 +472,7 @@ jobs:
                   bitsPerPixel: 0
               ) else { return nil }
               rep.size = NSSize(width: width, height: height)
+              if let data = rep.bitmapData { memset(data, 0, rep.bytesPerRow * height) }
               return rep.representation(using: .png, properties: [:])
           }
 
@@ -461,7 +523,24 @@ jobs:
                           try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetPNG.path)
                           try? pngData.write(to: targetPNG)
                           replacedCount += 1
-                          print("Updated asset:", targetPNG.path, "(\(pxW)x\(pxH))")
+                          print("Updated asset:", targetPNG.path, "(\(pxW)x\(pxH))", isUpperStackLayer ? "[transparent front]" : "[logo back]")
+                          // verify written icon by reading it back
+                          if let check = NSImage(contentsOf: targetPNG),
+                             let tiff = check.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
+                              var dark = 0, opaque = 0, total = 0
+                              for y in stride(from: 0, to: rep.pixelsHigh, by: 4) {
+                                  for x in stride(from: 0, to: rep.pixelsWide, by: 4) {
+                                      if let c = rep.colorAt(x: x, y: y) {
+                                          total += 1
+                                          if c.alphaComponent > 0.05 { opaque += 1 }
+                                          if c.alphaComponent > 0.05 && c.brightnessComponent < 0.8 { dark += 1 }
+                                      }
+                                  }
+                              }
+                              print("  verify:", targetPNG.lastPathComponent, "opaque", opaque, "/", total, "dark", dark)
+                              if isUpperStackLayer && opaque > 0 { print("ERROR: front layer not transparent"); exit(1) }
+                              if !isUpperStackLayer && dark == 0 { print("ERROR: logo not visible in back layer"); exit(1) }
+                          }
                       }
                   }
               }
