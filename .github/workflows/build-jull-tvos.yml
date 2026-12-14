@@ -37,6 +37,118 @@ jobs:
             echo "PiP overlay applied"
           fi
 
+      # خانات مفاتيح API داخل التطبيق: نسخ شاشة الإعدادات وتعديل قراءة المفاتيح
+      - name: Apply in-app API keys settings
+        working-directory: lume
+        run: |
+          if [ ! -f patches/APIKeysSettingsView.swift ]; then
+            echo "ERROR: patches/APIKeysSettingsView.swift missing" >&2
+            exit 1
+          fi
+          cp patches/APIKeysSettingsView.swift Lume/Views/Settings/APIKeysSettingsView.swift
+          echo "APIKeysSettingsView copied"
+          python3 - <<'PYEOF'
+          import pathlib, sys
+
+          root = pathlib.Path(".")
+
+          def patch(rel, old, new):
+              p = root / rel
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"PATCH FAILED {rel}: expected 1 occurrence, found {n} for: {old[:80]!r}")
+              p.write_text(s.replace(old, new))
+              print("patched", rel, ":", old.strip()[:60])
+
+          # --- Settings category: new "مفاتيح API" page, always visible ---
+          cat = "Lume/Views/Settings/SettingsCategory.swift"
+          patch(cat, "    case iCloud, connectedServices\n",
+                "    case iCloud, connectedServices, apiKeys\n")
+          patch(cat, '        case .connectedServices: "Connected Services"\n',
+                '        case .connectedServices: "Connected Services"\n        case .apiKeys: "مفاتيح API"\n')
+          patch(cat, "        case .iCloud, .connectedServices: .sync\n",
+                "        case .iCloud, .connectedServices, .apiKeys: .sync\n")
+          patch(cat, '            case .connectedServices: "arrow.trianglehead.2.clockwise.rotate.90.circle"\n',
+                '            case .connectedServices: "arrow.trianglehead.2.clockwise.rotate.90.circle"\n            case .apiKeys: "key"\n')
+
+          dest = "Lume/Views/Settings/SettingsView+Destinations.swift"
+          patch(dest, "            case .connectedServices: ConnectedServicesView()\n",
+                "            case .connectedServices: ConnectedServicesView()\n            case .apiKeys: APIKeysSettingsView()\n")
+
+          sv = "Lume/Views/Settings/SettingsView.swift"
+          patch(sv, "                    case .connectedServices:\n                        TVConnectedServicesView()\n",
+                "                    case .connectedServices:\n                        TVConnectedServicesView()\n                    case .apiKeys:\n                        APIKeysSettingsView()\n")
+
+          # --- Clients: read the user's saved key dynamically, Info.plist fallback ---
+          tmdb = "Lume/Services/Network/TMDBClient.swift"
+          patch(tmdb, "    private let token: String?\n",
+                "    private var token: String? { Self.tokenFromBundle() }\n")
+          patch(tmdb, "        self.token = token\n", "")
+          patch(tmdb,
+                '        let raw = Bundle.main.object(forInfoDictionaryKey: "TMDBAccessToken") as? String\n        return raw?.trimmingCharacters(in: .whitespacesAndNewlines)\n',
+                '        JULLAPIKeys.resolved(for: "TMDBAccessToken")\n')
+
+          mdblist = "Lume/Services/Network/MDBListClient.swift"
+          patch(mdblist, "    private let key: String?\n",
+                "    private var key: String? { Self.keyFromBundle() }\n")
+          patch(mdblist, "        self.key = key\n", "")
+          patch(mdblist,
+                '        let raw = Bundle.main.object(forInfoDictionaryKey: "MDBListAPIKey") as? String\n        return raw?.trimmingCharacters(in: .whitespacesAndNewlines)\n',
+                '        JULLAPIKeys.resolved(for: "MDBListAPIKey")\n')
+
+          for rel, id_key, secret_key in [
+              ("Lume/Services/Network/Trakt/TraktClient.swift", "TraktClientID", "TraktClientSecret"),
+              ("Lume/Services/Network/Simkl/SimklClient.swift", "SimklClientID", "SimklClientSecret"),
+          ]:
+              patch(rel, "    private let clientID: String?\n    private let clientSecret: String?\n",
+                    f'    private var clientID: String? {{ Self.value(for: "{id_key}") }}\n'
+                    f'    private var clientSecret: String? {{ Self.value(for: "{secret_key}") }}\n')
+              patch(rel, "        self.clientID = clientID\n        self.clientSecret = clientSecret\n", "")
+              patch(rel,
+                    "        let raw = Bundle.main.object(forInfoDictionaryKey: key) as? String\n        return raw?.trimmingCharacters(in: .whitespacesAndNewlines)\n",
+                    "        JULLAPIKeys.resolved(for: key)\n")
+
+          sync = "Lume/Services/Network/MDBList/MDBListSyncClient.swift"
+          patch(sync, "    private let clientID: String?\n",
+                '    private var clientID: String? { Self.value(for: "MDBListClientID") }\n')
+          patch(sync, "        self.clientID = clientID\n", "")
+          patch(sync,
+                "        let raw = Bundle.main.object(forInfoDictionaryKey: key) as? String\n        return raw?.trimmingCharacters(in: .whitespacesAndNewlines)\n",
+                "        JULLAPIKeys.resolved(for: key)\n")
+
+          os_client = "Lume/Services/Network/OpenSubtitlesClient.swift"
+          patch(os_client, "    private let apiKey: String?\n",
+                "    private var apiKey: String? { Self.keyFromBundle() }\n")
+          patch(os_client, "        self.apiKey = apiKey\n", "")
+          patch(os_client,
+                '        let raw = Bundle.main.object(forInfoDictionaryKey: "OpenSubtitlesAPIKey") as? String\n'
+                "        let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines)\n"
+                "        // Guard against an unsubstituted Info.plist variable (no .env present).\n"
+                '        guard let trimmed, !trimmed.isEmpty, !trimmed.hasPrefix("$(") else { return nil }\n'
+                "        return trimmed\n",
+                '        JULLAPIKeys.resolved(for: "OpenSubtitlesAPIKey")\n')
+
+          print("All API-keys patches applied")
+          PYEOF
+
+      # إعادة تسمية Lume Pro إلى JULL Pro في النصوص الظاهرة للمستخدم
+      - name: Rename Lume Pro to JULL Pro in user-visible strings
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+          count = 0
+          for f in pathlib.Path("Lume").rglob("*.xcstrings"):
+              s = f.read_text()
+              n = s.count('"value" : "Lume Pro"') + s.count('"value": "Lume Pro"')
+              if n:
+                  s = s.replace('"value" : "Lume Pro"', '"value" : "JULL Pro"').replace('"value": "Lume Pro"', '"value": "JULL Pro"')
+                  f.write_text(s); count += n
+                  print(f, "replaced", n)
+          print("JULL Pro replacements:", count)
+          PYEOF
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
@@ -56,10 +168,19 @@ jobs:
         env:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
           MDBLIST_API_KEY: ${{ secrets.MDBLIST_API_KEY }}
+          MDBLIST_CLIENT_ID: ${{ secrets.MDBLIST_CLIENT_ID }}
+          TRAKT_CLIENT_ID: ${{ secrets.TRAKT_CLIENT_ID }}
+          TRAKT_CLIENT_SECRET: ${{ secrets.TRAKT_CLIENT_SECRET }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SIMKL_CLIENT_SECRET: ${{ secrets.SIMKL_CLIENT_SECRET }}
+          OPENSUBTITLES_API_KEY: ${{ secrets.OPENSUBTITLES_API_KEY }}
+          INTRO_DB_API_KEY: ${{ secrets.INTRO_DB_API_KEY }}
         run: |
           : > .env
-          if [ -n "$TMDB_ACCESS_TOKEN" ]; then echo "TMDB_ACCESS_TOKEN=$TMDB_ACCESS_TOKEN" >> .env; fi
-          if [ -n "$MDBLIST_API_KEY" ]; then echo "MDBLIST_API_KEY=$MDBLIST_API_KEY" >> .env; fi
+          for k in TMDB_ACCESS_TOKEN MDBLIST_API_KEY MDBLIST_CLIENT_ID TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID SIMKL_CLIENT_SECRET OPENSUBTITLES_API_KEY INTRO_DB_API_KEY; do
+            v="${!k}"
+            if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k"; fi
+          done
 
       # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383)
       - name: Resolve packages and patch AetherEngine
