@@ -80,12 +80,38 @@ jobs:
           root.write_text(s2)
           PYEOF
 
-      # إصلاح تعارض playerVolume، واختيارية VLCMedia، وتعطيل CloudKit في CoreData/SwiftData
-      # لمنع انهيار PFCloudKitContainerProvider عند التوقيع الخارجي بشهادة شخصية
+      # إصلاح تعارض playerVolume، واختيارية VLCMedia، وتعطيل CloudKit بأمان
+      # دون المساس بأنواع مثل NSPersistentCloudKitContainerOptions أو .Event
       - name: Patch Lume Swift files and disable CloudKit container crash
         run: |
           python3 - <<'PYEOF'
           import os, pathlib, re
+
+          def replace_balanced_call(text, func_name, replacement):
+              pattern = re.compile(r"\b" + re.escape(func_name) + r"\s*\(")
+              out = []
+              pos = 0
+              while True:
+                  m = pattern.search(text, pos)
+                  if not m:
+                      out.append(text[pos:])
+                      break
+                  out.append(text[pos:m.start()])
+                  i = m.end() - 1
+                  depth = 0
+                  while i < len(text):
+                      ch = text[i]
+                      if ch == "(":
+                          depth += 1
+                      elif ch == ")":
+                          depth -= 1
+                          if depth == 0:
+                              i += 1
+                              break
+                      i += 1
+                  out.append(replacement)
+                  pos = i
+              return "".join(out)
 
           vol_file = pathlib.Path("lume/Lume/Views/Player/KSPlayerEngineView+Volume.swift")
           if vol_file.exists():
@@ -109,8 +135,6 @@ jobs:
                   comm_file.write_text(s2, encoding="utf-8")
                   print("Patched CommentatorOverlay.swift: media?.addOption(")
 
-          # تحويل NSPersistentCloudKitContainer إلى NSPersistentContainer وتعطيل خيارات CloudKit
-          # لتجنب انهيار SIGTRAP في com.apple.coredata.cloudkit.queue بدون صلاحيات iCloud
           for base in ["lume", "LumeCloud", "LumeEngine"]:
               base_path = pathlib.Path(base)
               if not base_path.exists():
@@ -121,11 +145,15 @@ jobs:
                   except Exception:
                       continue
                   patched = orig
-                  patched = patched.replace("NSPersistentCloudKitContainer", "NSPersistentContainer")
                   patched = re.sub(
-                      r"(\.cloudKitContainerOptions\s*=\s*)[^\n]+",
-                      r"\1nil",
+                      r"\bNSPersistentCloudKitContainer\b(?!\s*\.)",
+                      "NSPersistentContainer",
                       patched
+                  )
+                  patched = replace_balanced_call(
+                      patched,
+                      "NSPersistentCloudKitContainerOptions",
+                      "nil"
                   )
                   patched = re.sub(
                       r"(cloudKitDatabase\s*:\s*)\.private\([^)]*\)",
@@ -159,7 +187,11 @@ jobs:
           let fm = FileManager.default
           let rootURL = URL(fileURLWithPath: "lume")
 
-          let preferredNames = ["logo.png", "logo.jpg", "logo.jpeg", "Logo.png", "Logo.jpg", "Logo.jpeg"]
+          let preferredNames = [
+              "JULL-AppIcon-1280x768.png",
+              "logo.png", "logo.jpg", "logo.jpeg",
+              "Logo.png", "Logo.jpg", "Logo.jpeg"
+          ]
           var logoURL: URL? = nil
           for name in preferredNames {
               let candidate = rootURL.appendingPathComponent(name)
@@ -181,10 +213,9 @@ jobs:
           }
 
           print("Using exact JULL logo file:", foundLogo.lastPathComponent)
-          try? fm.copyItem(at: foundLogo, to: URL(fileURLWithPath: "jull_custom_logo_source.png"))
 
-          // استخراج لون الزاوية الخلفية الداكنة لتعبئة الحواف الجانبية في مقاسات Top Shelf العريضة
-          var edgeColor = NSColor(calibratedRed: 19.0/255.0, green: 19.0/255.0, blue: 21.0/255.0, alpha: 1.0)
+          // استخراج لون الخلفية من الزاوية لتمديدها بسلاسة في جميع مقاسات Apple TV دون قص اللوقو
+          var edgeColor = NSColor.white
           if let tiff = srcImage.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
              let c = rep.colorAt(x: 2, y: 2) {
               edgeColor = c
@@ -214,23 +245,15 @@ jobs:
 
                   let sw = srcImage.size.width
                   let sh = srcImage.size.height
-                  let targetRatio = CGFloat(width) / CGFloat(height)
-                  let srcRatio = sw / sh
-
-                  var drawRect: NSRect
-                  if abs(srcRatio - targetRatio) < 0.2 {
-                      // قص مركزي خفيف يحافظ على كامل اللوقو وألوانه
-                      let scale = max(CGFloat(width) / sw, CGFloat(height) / sh)
-                      let dw = sw * scale
-                      let dh = sh * scale
-                      drawRect = NSRect(x: (CGFloat(width) - dw) / 2.0, y: (CGFloat(height) - dh) / 2.0, width: dw, height: dh)
-                  } else {
-                      // احتواء كامل الارتفاع مع تمديد الخلفية الداكنة للمقاسات العريضة (Top Shelf)
-                      let scale = CGFloat(height) / sh
-                      let dw = sw * scale
-                      let dh = CGFloat(height)
-                      drawRect = NSRect(x: (CGFloat(width) - dw) / 2.0, y: 0, width: dw, height: dh)
-                  }
+                  let scale = min(CGFloat(width) / sw, CGFloat(height) / sh)
+                  let dw = sw * scale
+                  let dh = sh * scale
+                  let drawRect = NSRect(
+                      x: (CGFloat(width) - dw) / 2.0,
+                      y: (CGFloat(height) - dh) / 2.0,
+                      width: dw,
+                      height: dh
+                  )
                   srcImage.draw(in: drawRect, from: NSRect(origin: .zero, size: srcImage.size), operation: .copy, fraction: 1.0)
               }
               NSGraphicsContext.restoreGraphicsState()
