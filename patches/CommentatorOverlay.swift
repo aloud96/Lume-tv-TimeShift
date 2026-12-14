@@ -258,6 +258,7 @@ struct CommentatorOverlay: View {
     @State private var levelBeforeCommentator: Float?
     @State private var recents: [CommentatorMemoryEntry] = CommentatorMemory.recents
     @State private var autoResume = CommentatorMemory.autoResume
+    @FocusState private var closeFocused: Bool
 
     var body: some View {
         ZStack(alignment: .topTrailing) {
@@ -266,8 +267,9 @@ struct CommentatorOverlay: View {
 
             if showPanel {
                 panel
-                    .frame(maxWidth: 760)
-                    .padding(40)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+                    .padding(.horizontal, 60)
+                    .padding(.vertical, 40)
             } else {
                 Button {
                     showPanel = true
@@ -330,130 +332,206 @@ struct CommentatorOverlay: View {
     // MARK: - اللوحة
 
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
+        VStack(alignment: .leading, spacing: 22) {
+            HStack(spacing: 16) {
                 Label("المعلّق (الصوت)", systemImage: "waveform")
-                    .font(.title3).bold()
+                    .font(.title2).bold()
+                    .lineLimit(1)
                 Spacer()
                 Button("إغلاق") { showPanel = false }
-            }
-
-            if controller.isActive {
-                Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.1f", controller.offsetSeconds)) ث")
                     .font(.headline)
-                    .foregroundStyle(.secondary)
-
-                HStack(spacing: 12) {
-                    ForEach([-5.0, -1.0, -0.2, 0.2, 1.0, 5.0], id: \.self) { delta in
-                        Button(String(format: "%+.1f ث", delta)) {
-                            controller.shift(by: delta)
-                            saveCurrentToMemory()
-                        }
-                    }
-                    Button("تصفير") {
-                        controller.resync()
-                        saveCurrentToMemory()
-                    }
-                }
-
-                HStack(spacing: 12) {
-                    #if canImport(UIKit)
-                        Button(controller.showVideo ? "إخفاء صورة المعلّق" : "إظهار صورة المعلّق (PiP)") {
-                            controller.setShowVideo(!controller.showVideo)
-                        }
-                    #endif
-                    Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
-                        cycleStadiumVolume()
-                    }
-                    Button("إيقاف المعلّق", role: .destructive) {
-                        saveCurrentToMemory()
-                        controller.stop()
-                        restoreStadiumVolume()
-                    }
-                }
+                    .focused($closeFocused)
             }
 
-            if !recents.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("معلّقون أخيرون — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
-                        .font(.headline)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 10) {
-                            ForEach(recents) { entry in
-                                Button {
-                                    pickRecent(entry)
-                                } label: {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(entry.name).lineLimit(1).bold()
-                                        Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                                }
-                                .buttonStyle(.plain)
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 26) {
+                    if controller.isActive {
+                        activeSection
+                    }
+                    if !recents.isEmpty {
+                        recentsSection
+                    }
+                    stadiumSection
+                    searchSection
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .padding(36)
+        #if os(tvOS)
+            .frame(width: 1080)
+            .frame(maxHeight: 920)
+        #else
+            .frame(maxWidth: 640)
+            .frame(maxHeight: 760)
+        #endif
+        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 32))
+        .onAppear { closeFocused = true }
+    }
+
+    private var activeSection: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.1f", controller.offsetSeconds)) ث")
+                .font(.title3)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+
+            HStack(spacing: 14) {
+                ForEach([-5.0, -1.0, -0.2, 0.2, 1.0, 5.0], id: \.self) { delta in
+                    Button(String(format: "%+.1f ث", delta)) {
+                        controller.shift(by: delta)
+                        saveCurrentToMemory()
+                    }
+                    .frame(minWidth: 128)
+                }
+                Button("تصفير") {
+                    controller.resync()
+                    saveCurrentToMemory()
+                }
+                .frame(minWidth: 128)
+            }
+            .font(.headline)
+            .lineLimit(1)
+
+            HStack(spacing: 14) {
+                #if canImport(UIKit)
+                    Button(controller.showVideo ? "إخفاء صورة المعلّق" : "إظهار صورة المعلّق (PiP)") {
+                        controller.setShowVideo(!controller.showVideo)
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                #endif
+                Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
+                    cycleStadiumVolume()
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                Button("إيقاف المعلّق", role: .destructive) {
+                    saveCurrentToMemory()
+                    controller.stop()
+                    restoreStadiumVolume()
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+            }
+            .font(.headline)
+        }
+    }
+
+    private var recentsSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("معلّقون أخيرون — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
+                .font(.title3).bold()
+                .lineLimit(1)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 14) {
+                    ForEach(recents) { entry in
+                        Button {
+                            pickRecent(entry)
+                        } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.name)
+                                    .font(.headline)
+                                    .lineLimit(1)
+                                Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
+                                    .font(.callout)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
                             }
+                            .frame(width: 280, alignment: .leading)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
                         }
+                        .buttonStyle(.plain)
                     }
                 }
+                .padding(.vertical, 6)
             }
+        }
+    }
 
-            HStack(spacing: 10) {
-                Text("أجواء الملعب:").font(.headline)
+    private var stadiumSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("أجواء الملعب")
+                .font(.title3).bold()
+                .lineLimit(1)
+            HStack(spacing: 14) {
                 ForEach([(label: "صامت", level: Float(0)), (label: "أجواء خفيفة", level: Float(0.15)), (label: "متوازن", level: Float(0.5)), (label: "كامل", level: Float(1.0))], id: \.label) { preset in
-                    Button(preset.label) {
+                    Button {
                         stadiumLevel = preset.level
                         if controller.isActive {
                             playerVolume?.setLevel(preset.level)
                             saveCurrentToMemory()
                         }
+                    } label: {
+                        Text(preset.label)
+                            .font(.headline)
+                            .fontWeight(stadiumLevel == preset.level ? .bold : .regular)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                            .background(
+                                stadiumLevel == preset.level
+                                    ? AnyShapeStyle(.tint.opacity(0.35))
+                                    : AnyShapeStyle(.thinMaterial),
+                                in: RoundedRectangle(cornerRadius: 16)
+                            )
                     }
-                    .fontWeight(stadiumLevel == preset.level ? .bold : .regular)
+                    .buttonStyle(.plain)
                 }
-                Spacer()
-                Toggle("استئناف آخر معلّق تلقائياً", isOn: $autoResume)
-                    .onChange(of: autoResume) { _, value in
-                        CommentatorMemory.autoResume = value
-                    }
             }
+            Toggle("استئناف آخر معلّق تلقائياً عند فتح قناة مباشرة", isOn: $autoResume)
+                .font(.headline)
+                .lineLimit(1)
+                .onChange(of: autoResume) { _, value in
+                    CommentatorMemory.autoResume = value
+                }
+        }
+    }
 
+    private var searchSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("اختيار قناة المعلّق")
+                .font(.title3).bold()
+                .lineLimit(1)
             TextField("ابحث عن قناة المعلّق...", text: $searchText)
+                .font(.title3)
                 .onChange(of: searchText) { _, _ in loadResults() }
 
             if results.isEmpty {
                 Text(searchText.isEmpty
                     ? "لا توجد قنوات مفضلة — ابحث باسم قناة المعلّق."
                     : "لا نتائج مطابقة.")
+                    .font(.headline)
                     .foregroundStyle(.secondary)
+                    .padding(.vertical, 12)
             } else {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(results, id: \.id) { stream in
-                            Button {
-                                pick(stream)
-                            } label: {
-                                HStack(spacing: 14) {
-                                    if stream.isFavorite {
-                                        Image(systemName: "heart.fill")
-                                            .foregroundStyle(.red)
-                                    }
-                                    Text(stream.name)
-                                        .lineLimit(1)
-                                    Spacer()
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(results, id: \.id) { stream in
+                        Button {
+                            pick(stream)
+                        } label: {
+                            HStack(spacing: 16) {
+                                if stream.isFavorite {
+                                    Image(systemName: "heart.fill")
+                                        .foregroundStyle(.red)
                                 }
-                                .padding(.vertical, 8)
+                                Text(stream.name)
+                                    .font(.title3)
+                                    .lineLimit(1)
+                                Spacer()
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 14)
+                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                .frame(maxHeight: 420)
             }
         }
-        .padding(28)
-        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 28))
     }
 
     // MARK: - المنطق
