@@ -224,8 +224,8 @@ jobs:
           }
 
           guard let foundLogo = logoURL, let srcImage = NSImage(contentsOf: foundLogo) else {
-              print("No custom logo file found in repo root; keeping existing app icon.")
-              exit(0)
+              print("ERROR: no JULL logo file found in repo root; failing so the icon is not silently left as Lume.")
+              exit(1)
           }
 
           print("Using exact JULL logo file:", foundLogo.lastPathComponent)
@@ -293,6 +293,7 @@ jobs:
               return rep.representation(using: .png, properties: [:])
           }
 
+          var replacedCount = 0
           if let enumerator = fm.enumerator(at: rootURL, includingPropertiesForKeys: nil) {
               for case let fileURL as URL in enumerator {
                   guard fileURL.lastPathComponent == "Contents.json" else { continue }
@@ -338,35 +339,47 @@ jobs:
                       if let pngData = outData {
                           try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetPNG.path)
                           try? pngData.write(to: targetPNG)
+                          replacedCount += 1
                           print("Updated asset:", targetPNG.path, "(\(pxW)x\(pxH))")
                       }
                   }
               }
           }
+          print("=== tvOS brandassets verification: replaced", replacedCount, "icon files ===")
+          if replacedCount == 0 { print("ERROR: no tvOS icon files replaced"); exit(1) }
           SWIFT
 
-      # أيقونة iOS: AppIcon.appiconset فارغ أصلاً، نولّد 1024 من الشعار
-      - name: Generate iOS app icon from logo
+      # أيقونة iOS الفعلية من Lume.icon (Icon Composer) لأن ASSETCATALOG_COMPILER_APPICON_NAME=Lume،
+      # وAppIcon.appiconset فارغ وغير مستخدم. نستبدل Lume.icon بـ Lume.appiconset بصورة الشعار.
+      - name: Apply JULL logo as iOS app icon (Lume.appiconset)
         run: |
-          LOGO=$(ls lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
-          echo "Logo: $LOGO"
-          if [ -n "$LOGO" ]; then
-            ICONSET=$(find lume -type d -name "AppIcon.appiconset" | head -n 1)
-            echo "Iconset: $ICONSET"
-            sips -s format png "$LOGO" --out /tmp/logo.png >/dev/null
-            sips -z 1024 1024 --padToHeightWidth 1024 1024 --padColor FFFFFF /tmp/logo.png --out "$ICONSET/AppIcon-1024.png" >/dev/null
-            python3 - "$ICONSET" <<'PYEOF'
+          LOGO=$(ls lume/IMG_*.jpeg lume/IMG_*.jpg lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
+          echo "Logo file: $LOGO"
+          test -n "$LOGO"
+          ASSETS=$(find lume -type d -name "Assets.xcassets" -path "*Lume/Assets.xcassets" | head -n 1)
+          echo "Assets catalog: $ASSETS"
+          test -n "$ASSETS"
+          rm -rf lume/Lume/Lume.icon "$ASSETS/AppIcon.appiconset"
+          ICONSET="$ASSETS/Lume.appiconset"
+          mkdir -p "$ICONSET"
+          sips -s format png "$LOGO" --out /tmp/logo.png >/dev/null
+          sips --resampleHeightWidthMax 1024 /tmp/logo.png --out /tmp/logo-fit.png >/dev/null
+          sips --padToHeightWidth 1024 1024 --padColor FFFFFF /tmp/logo-fit.png --out "$ICONSET/Lume-1024.png" >/dev/null
+          python3 - "$ICONSET" <<'PYEOF2'
           import json, pathlib, sys
           iconset = pathlib.Path(sys.argv[1])
           contents = {"images": [
-              {"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
-              {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
-              {"appearances": [{"appearance": "luminosity", "value": "tinted"}], "filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}
+              {"filename": "Lume-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
+              {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "Lume-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
+              {"appearances": [{"appearance": "luminosity", "value": "tinted"}], "filename": "Lume-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}
           ], "info": {"author": "xcode", "version": 1}}
           (iconset / "Contents.json").write_text(json.dumps(contents, indent=2))
-          print("iOS icon contents written")
-          PYEOF
-          fi
+          print("Lume.appiconset Contents.json written")
+          PYEOF2
+          echo "=== iOS icon verification ==="
+          ls -l "$ICONSET"
+          sips -g pixelWidth -g pixelHeight "$ICONSET/Lume-1024.png"
+          test ! -e lume/Lume/Lume.icon && echo "Lume.icon removed OK"
 
       # تعطيل تحسينات SIL الهجومية (-Onone) لتفادي انهيار swift-frontend (EarlyPerfInliner)
       # في Xcode 26.6 أثناء ترجمة HueSourceRouter بوضع Release مع الإبقاء على إعدادات Release
@@ -404,10 +417,15 @@ jobs:
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
-          find Payload/JULL.app/Frameworks -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-          codesign --force --deep --sign - Payload/JULL.app || true
+          # IPA نظيف بدون أي توقيع: أدوات التثبيت الجانبي تعيد التوقيع بنفسها،
+          # والتوقيع ad-hoc السابق سبب رفض التحقق من الأمان عند التثبيت.
+          find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
+          rm -f Payload/JULL.app/embedded.mobileprovision
           zip -qry JULL-tvOS-unsigned.ipa Payload
           ls -lh JULL-tvOS-unsigned.ipa
+          echo "=== tvOS IPA verification ==="
+          echo "CodeSignature entries: $(unzip -l JULL-tvOS-unsigned.ipa | grep -c _CodeSignature || true)"
+          unzip -l JULL-tvOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
 
       - name: Upload IPA artifact
         uses: actions/upload-artifact@v4
@@ -448,10 +466,15 @@ jobs:
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
-          find Payload/JULL.app/Frameworks -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
-          codesign --force --deep --sign - Payload/JULL.app || true
+          # IPA نظيف بدون أي توقيع: أدوات التثبيت الجانبي تعيد التوقيع بنفسها،
+          # والتوقيع ad-hoc السابق سبب رفض التحقق من الأمان عند التثبيت.
+          find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
+          rm -f Payload/JULL.app/embedded.mobileprovision
           zip -qry JULL-iOS-unsigned.ipa Payload
           ls -lh JULL-iOS-unsigned.ipa
+          echo "=== iOS IPA verification ==="
+          echo "CodeSignature entries: $(unzip -l JULL-iOS-unsigned.ipa | grep -c _CodeSignature || true)"
+          unzip -l JULL-iOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
 
       - name: Upload iOS IPA artifact
         if: ${{ !cancelled() }}
