@@ -1,9 +1,12 @@
-name: Build JULL tvOS IPA
+name: Build JULL tvOS + iOS IPA
 
 on:
   workflow_dispatch:
   push:
     branches: [main]
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -25,6 +28,14 @@ jobs:
             unzip -q -o JULL-Lume-v1.zip
           fi
           ls
+
+      # تطبيق نسخة PiP صورة المعلّق من مجلد patches
+      - name: Apply commentator PiP overlay patch
+        run: |
+          if [ -f lume/patches/CommentatorOverlay.swift ]; then
+            cp lume/patches/CommentatorOverlay.swift lume/Lume/Views/Player/CommentatorOverlay.swift
+            echo "PiP overlay applied"
+          fi
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
@@ -334,6 +345,29 @@ jobs:
           }
           SWIFT
 
+      # أيقونة iOS: AppIcon.appiconset فارغ أصلاً، نولّد 1024 من الشعار
+      - name: Generate iOS app icon from logo
+        run: |
+          LOGO=$(ls lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
+          echo "Logo: $LOGO"
+          if [ -n "$LOGO" ]; then
+            ICONSET=$(find lume -type d -name "AppIcon.appiconset" | head -n 1)
+            echo "Iconset: $ICONSET"
+            sips -s format png "$LOGO" --out /tmp/logo.png >/dev/null
+            sips -z 1024 1024 --padToHeightWidth 1024 1024 --padColor FFFFFF /tmp/logo.png --out "$ICONSET/AppIcon-1024.png" >/dev/null
+            python3 - "$ICONSET" <<'PYEOF'
+          import json, pathlib, sys
+          iconset = pathlib.Path(sys.argv[1])
+          contents = {"images": [
+              {"filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
+              {"appearances": [{"appearance": "luminosity", "value": "dark"}], "filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"},
+              {"appearances": [{"appearance": "luminosity", "value": "tinted"}], "filename": "AppIcon-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}
+          ], "info": {"author": "xcode", "version": 1}}
+          (iconset / "Contents.json").write_text(json.dumps(contents, indent=2))
+          print("iOS icon contents written")
+          PYEOF
+          fi
+
       # تعطيل تحسينات SIL الهجومية (-Onone) لتفادي انهيار swift-frontend (EarlyPerfInliner)
       # في Xcode 26.6 أثناء ترجمة HueSourceRouter بوضع Release مع الإبقاء على إعدادات Release
       - name: Build tvOS Release (unsigned)
@@ -352,6 +386,7 @@ jobs:
             ENABLE_DEBUG_DYLIB=NO \
             SWIFT_OPTIMIZATION_LEVEL=-Onone \
             SWIFT_CROSS_MODULE_OPTIMIZATION=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDE_LOAD' \
             | tee build.log
           test ${PIPESTATUS[0]} -eq 0
 
@@ -369,6 +404,8 @@ jobs:
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
+          find Payload/JULL.app/Frameworks -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
+          codesign --force --deep --sign - Payload/JULL.app || true
           zip -qry JULL-tvOS-unsigned.ipa Payload
           ls -lh JULL-tvOS-unsigned.ipa
 
@@ -378,9 +415,69 @@ jobs:
           name: JULL-tvOS-unsigned-ipa
           path: JULL-tvOS-unsigned.ipa
 
+      - name: Build iOS Release (unsigned)
+        if: ${{ !cancelled() }}
+        working-directory: lume
+        run: |
+          xcodebuild build \
+            -project Lume.xcodeproj \
+            -scheme Lume \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData-iOS" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM="" \
+            ENABLE_DEBUG_DYLIB=NO \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            SWIFT_CROSS_MODULE_OPTIMIZATION=NO \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDE_LOAD' \
+            | tee build-ios.log
+          test ${PIPESTATUS[0]} -eq 0
+
+      - name: Package iOS IPA
+        if: ${{ !cancelled() }}
+        run: |
+          APP=$(find "$RUNNER_TEMP/DerivedData-iOS/Build/Products" -name "Lume.app" -path "*Release-iphoneos*" | head -n 1)
+          echo "App: $APP"
+          test -n "$APP"
+          rm -rf Payload JULL-iOS-unsigned.ipa
+          mkdir -p Payload
+          cp -R "$APP" Payload/JULL.app
+          rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
+          find Payload/JULL.app/Frameworks -maxdepth 2 \( -name "*.framework" -o -name "*.dylib" \) -exec codesign --force --sign - {} \; 2>/dev/null || true
+          codesign --force --deep --sign - Payload/JULL.app || true
+          zip -qry JULL-iOS-unsigned.ipa Payload
+          ls -lh JULL-iOS-unsigned.ipa
+
+      - name: Upload iOS IPA artifact
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: JULL-iOS-unsigned-ipa
+          path: JULL-iOS-unsigned.ipa
+
       - name: Upload build log on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
           path: lume/build.log
+
+      # نشر ملفات IPA كروابط تحميل مباشرة في Releases
+      - name: Publish IPAs to GitHub Release
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -lh *.ipa || true
+          TAG="jull-build-${{ github.run_number }}"
+          gh release create "$TAG" --repo "${{ github.repository }}" \
+            --title "JULL build ${{ github.run_number }} (iPhone + Apple TV)" \
+            --notes "Unsigned IPA builds. tvOS: JULL-tvOS-unsigned.ipa / iOS: JULL-iOS-unsigned.ipa" \
+            JULL-tvOS-unsigned.ipa JULL-iOS-unsigned.ipa || \
+          gh release upload "$TAG" --repo "${{ github.repository }}" --clobber \
+            JULL-tvOS-unsigned.ipa JULL-iOS-unsigned.ipa
