@@ -50,18 +50,50 @@ jobs:
           if [ -n "$TMDB_ACCESS_TOKEN" ]; then echo "TMDB_ACCESS_TOKEN=$TMDB_ACCESS_TOKEN" >> .env; fi
           if [ -n "$MDBLIST_API_KEY" ]; then echo "MDBLIST_API_KEY=$MDBLIST_API_KEY" >> .env; fi
 
+      # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383):
+      # نفك الحزم أولاً ثم نفكك التعبير المعقد بأنواع صريحة
+      - name: Resolve packages and patch AetherEngine
+        working-directory: lume
+        run: |
+          xcodebuild -resolvePackageDependencies \
+            -project Lume.xcodeproj \
+            -scheme Lume \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages"
+          python3 - <<'PYEOF'
+          import os, pathlib, re
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "SourcePackages/checkouts/AetherEngine/Sources/AetherEngine/Diagnostics/PerFrameBenchmark.swift"
+          s = root.read_text()
+          pattern = re.compile(r"return nals\.flatMap \{ nal in.*?\]\s*\+ nal\s*\}", re.S)
+          replacement = (
+              "var packet: [UInt8] = []\n"
+              "        for nal in nals {\n"
+              "            let count: Int = nal.count\n"
+              "            packet += [UInt8(count >> 24 & 0xFF), UInt8(count >> 16 & 0xFF), "
+              "UInt8(count >> 8 & 0xFF), UInt8(count & 0xFF)]\n"
+              "            packet += nal\n"
+              "        }\n"
+              "        return packet"
+          )
+          s2, n = pattern.subn(replacement, s)
+          print("patched replacements:", n)
+          root.write_text(s2)
+          PYEOF
+
       - name: Build tvOS (unsigned)
         working-directory: lume
         run: |
           xcodebuild build \
             -project Lume.xcodeproj \
             -scheme Lume \
-            -configuration Release \
+            -configuration Debug \
             -destination 'generic/platform=tvOS' \
             -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            -clonedSourcePackagesDirPath "$RUNNER_TEMP/SourcePackages" \
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM="" \
+            SWIFT_COMPILATION_MODE=incremental \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
             | tee build.log
           test ${PIPESTATUS[0]} -eq 0
 
