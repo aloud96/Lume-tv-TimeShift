@@ -323,6 +323,26 @@ enum ExternalAudioStore {
     }
 }
 
+/// نمط أزرار لوحة المعلّق: عند التركيز على tvOS تتحول الخلفية
+/// بيضاء، فيجب أن يتحول النص داكناً وإلا اختفى أبيض على أبيض.
+private struct CommentatorFocusButtonStyle: ButtonStyle {
+    var selected: Bool = false
+    @Environment(\.isFocused) private var isFocused
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(isFocused ? Color.black : Color.white)
+            .background(
+                isFocused
+                    ? AnyShapeStyle(Color.white)
+                    : (selected ? AnyShapeStyle(Color.accentColor.opacity(0.45)) : AnyShapeStyle(.thinMaterial)),
+                in: RoundedRectangle(cornerRadius: 16)
+            )
+            .scaleEffect(isFocused ? 1.03 : 1.0)
+            .animation(.easeOut(duration: 0.15), value: isFocused)
+    }
+}
+
 /// زر المعلّق ولوحة اختياره وضبطه، تظهر فوق المشغّل في البث
 /// المباشر على tvOS.
 struct CommentatorOverlay: View {
@@ -372,9 +392,8 @@ struct CommentatorOverlay: View {
                     .font(.headline)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 12)
-                    .background(.ultraThinMaterial, in: Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(CommentatorFocusButtonStyle())
                 // فوق شريط تحكم المشغّل السفلي مباشرة (عنوان + شريط
                 // تقدم + صف أزرار) حتى لا يتراكب معه، وفي الأسفل دائماً.
                 #if os(tvOS)
@@ -434,6 +453,9 @@ struct CommentatorOverlay: View {
                 Spacer()
                 Button("إغلاق") { showPanel = false }
                     .font(.headline)
+                    .padding(.horizontal, 22)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
                     .focused($closeFocused)
             }
 
@@ -478,12 +500,16 @@ struct CommentatorOverlay: View {
                         saveCurrentToMemory()
                     }
                     .frame(minWidth: 128)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
                 }
                 Button("تصفير") {
                     controller.resync()
                     saveCurrentToMemory()
                 }
                 .frame(minWidth: 128)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
             }
             .font(.headline)
             .lineLimit(1)
@@ -495,12 +521,18 @@ struct CommentatorOverlay: View {
                     }
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
                 #endif
                 Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
                     cycleStadiumVolume()
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
                 Spacer()
                 Button("إيقاف المعلّق", role: .destructive) {
                     saveCurrentToMemory()
@@ -509,6 +541,9 @@ struct CommentatorOverlay: View {
                 }
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
             }
             .font(.headline)
         }
@@ -531,15 +566,13 @@ struct CommentatorOverlay: View {
                                     .lineLimit(1)
                                 Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
                                     .font(.callout)
-                                    .foregroundStyle(.secondary)
                                     .lineLimit(1)
                             }
                             .frame(width: 280, alignment: .leading)
                             .padding(.horizontal, 18)
                             .padding(.vertical, 14)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 16))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CommentatorFocusButtonStyle())
                     }
                 }
                 .padding(.vertical, 6)
@@ -567,14 +600,8 @@ struct CommentatorOverlay: View {
                             .lineLimit(1)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
-                            .background(
-                                stadiumLevel == preset.level
-                                    ? AnyShapeStyle(.tint.opacity(0.35))
-                                    : AnyShapeStyle(.thinMaterial),
-                                in: RoundedRectangle(cornerRadius: 16)
-                            )
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(CommentatorFocusButtonStyle(selected: stadiumLevel == preset.level))
                 }
             }
             Toggle("استئناف آخر معلّق تلقائياً عند فتح قناة مباشرة", isOn: $autoResume)
@@ -620,9 +647,8 @@ struct CommentatorOverlay: View {
                             }
                             .padding(.horizontal, 18)
                             .padding(.vertical, 14)
-                            .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(CommentatorFocusButtonStyle())
                     }
                 }
             }
@@ -656,7 +682,6 @@ struct CommentatorOverlay: View {
                                         if let status = sourceStatus[source.id] {
                                             Text(status)
                                                 .font(.callout)
-                                                .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                         }
                                     }
@@ -664,14 +689,16 @@ struct CommentatorOverlay: View {
                                 }
                                 .padding(.horizontal, 18)
                                 .padding(.vertical, 14)
-                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(CommentatorFocusButtonStyle())
 
                             Button("اختبار") { testSource(source) }
                                 .font(.headline)
                                 .lineLimit(1)
                                 .fixedSize(horizontal: true, vertical: false)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 12)
+                                .buttonStyle(CommentatorFocusButtonStyle())
                             Button {
                                 editingSourceID = source.id
                                 newSourceName = source.name
@@ -680,6 +707,9 @@ struct CommentatorOverlay: View {
                                 Image(systemName: "pencil")
                             }
                             .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .buttonStyle(CommentatorFocusButtonStyle())
                             Button(role: .destructive) {
                                 externalSources.removeAll { $0.id == source.id }
                                 ExternalAudioStore.sources = externalSources
@@ -688,6 +718,9 @@ struct CommentatorOverlay: View {
                                 Image(systemName: "trash")
                             }
                             .font(.headline)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 12)
+                            .buttonStyle(CommentatorFocusButtonStyle())
                         }
                     }
                 }
@@ -706,6 +739,9 @@ struct CommentatorOverlay: View {
                 .font(.headline)
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
                 if editingSourceID != nil {
                     Button("إلغاء التعديل") {
                         editingSourceID = nil
@@ -715,6 +751,9 @@ struct CommentatorOverlay: View {
                     .font(.headline)
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
                 }
                 if let importMessage {
                     Text(importMessage)
