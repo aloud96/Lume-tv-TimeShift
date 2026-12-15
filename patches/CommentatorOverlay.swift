@@ -83,6 +83,8 @@ final class CommentatorController {
     /// إظهار صورة قناة المعلّق في نافذة مصغّرة (PiP داخل المشغّل)
     /// لضبط المزامنة بالعين. الافتراضي صوت فقط توفيراً للمعالج.
     private(set) var showVideo = false
+    /// مستوى صوت المعلّق نفسه (0...100)، يُطبَّق فوراً على مشغّله.
+    private(set) var volumePercent = 100
 
     @ObservationIgnored private let player = VLCMediaPlayer()
     #if canImport(UIKit)
@@ -116,6 +118,12 @@ final class CommentatorController {
     }
 
     var activeURL: URL? { currentURL }
+
+    func setVolume(percent: Int) {
+        volumePercent = min(max(percent, 0), 100)
+        player.audio?.volume = Int32(volumePercent)
+        player.audio?.isMuted = volumePercent == 0
+    }
 
     func stop() {
         delayTask?.cancel()
@@ -186,7 +194,8 @@ final class CommentatorController {
         media.addOption(":live-caching=3000")
         media.addOption(":http-reconnect=1")
         player.media = media
-        player.audio?.volume = 100
+        player.audio?.volume = Int32(volumePercent)
+        player.audio?.isMuted = volumePercent == 0
         player.play()
         isPlaying = true
     }
@@ -200,6 +209,7 @@ struct CommentatorMemoryEntry: Codable, Identifiable {
     var urlString: String
     var offsetSeconds: Double
     var stadiumLevel: Float
+    var commentatorVolume: Int?
     var id: String { urlString }
     var url: URL? { URL(string: urlString) }
 }
@@ -227,12 +237,13 @@ enum CommentatorMemory {
         set { UserDefaults.standard.set(newValue, forKey: autoKey) }
     }
 
-    static func remember(name: String, url: URL, offset: Double, stadium: Float) {
+    static func remember(name: String, url: URL, offset: Double, stadium: Float, commentatorVolume: Int = 100) {
         var list = recents.filter { $0.urlString != url.absoluteString }
         list.insert(
             CommentatorMemoryEntry(
                 name: name, urlString: url.absoluteString,
-                offsetSeconds: offset, stadiumLevel: stadium
+                offsetSeconds: offset, stadiumLevel: stadium,
+                commentatorVolume: commentatorVolume
             ),
             at: 0
         )
@@ -369,7 +380,7 @@ struct CommentatorOverlay: View {
     var body: some View {
         // زر المعلّق أسفل الشاشة ضمن منطقة التحكم، لا مقترحاً في الأعلى:
         // يختاره عبدالرحمن متى أراد بالريموت.
-        ZStack(alignment: .bottom) {
+        ZStack(alignment: .bottomTrailing) {
             Color.clear
                 .allowsHitTesting(false)
 
@@ -389,17 +400,21 @@ struct CommentatorOverlay: View {
                             : "إضافة معلّق",
                         systemImage: "waveform"
                     )
-                    .font(.headline)
-                    .padding(.horizontal, 20)
-                    .padding(.vertical, 12)
+                    .font(.callout).bold()
+                    .lineLimit(1)
+                    .frame(maxWidth: 420)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
                 }
                 .buttonStyle(CommentatorFocusButtonStyle())
-                // فوق شريط تحكم المشغّل السفلي مباشرة (عنوان + شريط
-                // تقدم + صف أزرار) حتى لا يتراكب معه، وفي الأسفل دائماً.
+                // داخل منطقة شريط التحكم السفلي في الزاوية، صغيراً
+                // ومتناسقاً مع أزرار المشغّل، لا وسط الشاشة.
                 #if os(tvOS)
-                    .padding(.bottom, 320)
+                    .padding(.bottom, 48)
+                    .padding(.trailing, 64)
                 #else
-                    .padding(.bottom, 90)
+                    .padding(.bottom, 24)
+                    .padding(.trailing, 20)
                 #endif
             }
         }
@@ -525,6 +540,14 @@ struct CommentatorOverlay: View {
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                 #endif
+                Button("صوت المعلّق: \(controller.volumePercent)٪") {
+                    cycleCommentatorVolume()
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
                 Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
                     cycleStadiumVolume()
                 }
@@ -588,9 +611,12 @@ struct CommentatorOverlay: View {
             HStack(spacing: 14) {
                 ForEach([(label: "صامت", level: Float(0)), (label: "أجواء خفيفة", level: Float(0.15)), (label: "متوازن", level: Float(0.5)), (label: "كامل", level: Float(1.0))], id: \.label) { preset in
                     Button {
+                        if levelBeforeCommentator == nil {
+                            levelBeforeCommentator = playerVolume?.level
+                        }
                         stadiumLevel = preset.level
+                        playerVolume?.setLevel(preset.level)
                         if controller.isActive {
-                            playerVolume?.setLevel(preset.level)
                             saveCurrentToMemory()
                         }
                     } label: {
@@ -831,6 +857,7 @@ struct CommentatorOverlay: View {
         let saved = CommentatorMemory.entry(for: url)
         if let saved {
             stadiumLevel = saved.stadiumLevel
+            controller.setVolume(percent: saved.commentatorVolume ?? 100)
         }
         controller.start(name: source.name, url: url, initialOffset: saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
@@ -868,6 +895,7 @@ struct CommentatorOverlay: View {
         let saved = CommentatorMemory.entry(for: media.url)
         if let saved {
             stadiumLevel = saved.stadiumLevel
+            controller.setVolume(percent: saved.commentatorVolume ?? 100)
         }
         controller.start(name: stream.name, url: media.url, initialOffset: saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
@@ -881,6 +909,7 @@ struct CommentatorOverlay: View {
             levelBeforeCommentator = playerVolume?.level
         }
         stadiumLevel = entry.stadiumLevel
+        controller.setVolume(percent: entry.commentatorVolume ?? 100)
         controller.start(name: entry.name, url: url, initialOffset: entry.offsetSeconds)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
@@ -891,9 +920,17 @@ struct CommentatorOverlay: View {
         guard let name = controller.channelName, let url = controller.activeURL else { return }
         CommentatorMemory.remember(
             name: name, url: url,
-            offset: controller.offsetSeconds, stadium: stadiumLevel
+            offset: controller.offsetSeconds, stadium: stadiumLevel,
+            commentatorVolume: controller.volumePercent
         )
         recents = CommentatorMemory.recents
+    }
+
+    private func cycleCommentatorVolume() {
+        let levels = [0, 25, 50, 75, 100]
+        let next = levels.first { $0 > controller.volumePercent } ?? 0
+        controller.setVolume(percent: next)
+        saveCurrentToMemory()
     }
 
     private func cycleStadiumVolume() {
@@ -901,6 +938,7 @@ struct CommentatorOverlay: View {
         let index = levels.firstIndex(of: stadiumLevel) ?? 1
         stadiumLevel = levels[(index + 1) % levels.count]
         playerVolume?.setLevel(stadiumLevel)
+        saveCurrentToMemory()
     }
 
     private func restoreStadiumVolume() {
