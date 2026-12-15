@@ -355,6 +355,19 @@ private struct CommentatorFocusButtonStyle: ButtonStyle {
     }
 }
 
+/// حالة واجهة المعلّق المشتركة مع المشغّل: الزر لا يظهر إلا مع
+/// شريط تحكم المشغّل نفسه، واللوحة مودال يعطّل المشغّل خلفها
+/// حتى لا تتسرب ضغطات الريموت لتصفح القنوات.
+@Observable
+final class CommentatorChromeState {
+    static let shared = CommentatorChromeState()
+    /// يضبطها شريط تحكم المشغّل عند ظهوره واختفائه.
+    var controlsVisible = false
+    /// اللوحة مفتوحة: المشغّل خلفها معطّل تركيزاً وضغطات.
+    var panelOpen = false
+    private init() {}
+}
+
 /// زر المعلّق ولوحة اختياره وضبطه، تظهر فوق المشغّل في البث
 /// المباشر على tvOS.
 struct CommentatorOverlay: View {
@@ -377,6 +390,7 @@ struct CommentatorOverlay: View {
     @State private var sourceStatus: [UUID: String] = [:]
     @State private var importMessage: String?
     @FocusState private var closeFocused: Bool
+    @State private var chrome = CommentatorChromeState.shared
 
     var body: some View {
         // زر المعلّق أسفل الشاشة ضمن منطقة التحكم، لا مقترحاً في الأعلى:
@@ -390,7 +404,7 @@ struct CommentatorOverlay: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .padding(.horizontal, 60)
                     .padding(.vertical, 40)
-            } else {
+            } else if chrome.controlsVisible {
                 Button {
                     showPanel = true
                     loadResults()
@@ -403,7 +417,7 @@ struct CommentatorOverlay: View {
                     )
                     .font(.callout).bold()
                     .lineLimit(1)
-                    .frame(maxWidth: 420)
+                    .frame(maxWidth: 300)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
                 }
@@ -411,8 +425,8 @@ struct CommentatorOverlay: View {
                 // داخل منطقة شريط التحكم السفلي في الزاوية، صغيراً
                 // ومتناسقاً مع أزرار المشغّل، لا وسط الشاشة.
                 #if os(tvOS)
-                    .padding(.bottom, 48)
-                    .padding(.trailing, 64)
+                    .padding(.bottom, 148)
+                    .padding(.trailing, 80)
                 #else
                     .padding(.bottom, 24)
                     .padding(.trailing, 20)
@@ -451,7 +465,12 @@ struct CommentatorOverlay: View {
                 showPanel = false
             }
         }
+        .onChange(of: showPanel) { _, open in
+            chrome.panelOpen = open
+        }
         .onDisappear {
+            chrome.panelOpen = false
+            chrome.controlsVisible = false
             saveCurrentToMemory()
             controller.stop()
             restoreStadiumVolume()
@@ -499,6 +518,10 @@ struct CommentatorOverlay: View {
             .frame(maxHeight: 760)
         #endif
         .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 32))
+        .focusSection()
+        #if os(tvOS)
+            .onExitCommand { showPanel = false }
+        #endif
         .onAppear { closeFocused = true }
     }
 
