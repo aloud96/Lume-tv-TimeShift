@@ -8,6 +8,7 @@
 //
 //  إعادة بناء: تضمين قسم المصادر الصوتية الخارجية في إصدار IPA.
 //  إعادة بناء بعد فشل البناء 34 لعدم توفر Runner من GitHub (لا خطأ كود).
+//  تصميم «زجاجي داكن فخم» باختيار عبدالرحمن: لوحة وزر المعلّق.
 
 import Observation
 import SwiftData
@@ -335,8 +336,22 @@ enum ExternalAudioStore {
     }
 }
 
-/// نمط أزرار لوحة المعلّق: عند التركيز على tvOS تتحول الخلفية
-/// بيضاء، فيجب أن يتحول النص داكناً وإلا اختفى أبيض على أبيض.
+/// لوحة ألوان JULL «زجاجي داكن فخم» التي اختارها عبدالرحمن:
+/// أسود عميق بلمسة زرقاء هادئة وحدود رقيقة. ألوان صريحة لا
+/// `accentColor` (يظهر أبيض على tvOS)، وتعتيمات ثابتة بلا blur
+/// حي فوق فيديو 4K HDR حتى لا يثقل التنقل.
+private enum JULLGlass {
+    static let accent = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1)
+    static let panelTop = Color(.sRGB, red: 16 / 255, green: 22 / 255, blue: 34 / 255, opacity: 0.94)
+    static let panelBottom = Color(.sRGB, red: 5 / 255, green: 7 / 255, blue: 12 / 255, opacity: 0.96)
+    static let chipFill = Color.white.opacity(0.08)
+    static let chipBorder = Color.white.opacity(0.16)
+    static let selectedFill = accent.opacity(0.38)
+}
+
+/// نمط أزرار لوحة المعلّق وزرّه في الشريط: بطاقة زجاجية داكنة
+/// بحد رقيق، وعند التركيز خلفية بيضاء ونص داكن مقروء دائماً
+/// وتكبير ناعم بسيط.
 private struct CommentatorFocusButtonStyle: ButtonStyle {
     var selected: Bool = false
     @Environment(\.isFocused) private var isFocused
@@ -345,11 +360,16 @@ private struct CommentatorFocusButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(isFocused ? Color.black : Color.white)
             .background(
-                isFocused
-                    ? AnyShapeStyle(Color.white)
-                    : (selected ? AnyShapeStyle(Color.accentColor.opacity(0.45)) : AnyShapeStyle(.thinMaterial)),
-                in: RoundedRectangle(cornerRadius: 16)
+                isFocused ? Color.white : (selected ? JULLGlass.selectedFill : JULLGlass.chipFill),
+                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(
+                        isFocused ? Color.white : (selected ? JULLGlass.accent.opacity(0.65) : JULLGlass.chipBorder),
+                        lineWidth: 1
+                    )
+            }
             .scaleEffect(isFocused ? 1.03 : 1.0)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
@@ -451,7 +471,8 @@ struct CommentatorOverlay: View {
                         .font(.callout).bold()
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(Color.black.opacity(0.65), in: Capsule())
+                        .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
                     }
                     .padding(36)
                     .allowsHitTesting(false)
@@ -517,7 +538,18 @@ struct CommentatorOverlay: View {
             .frame(maxWidth: 640)
             .frame(maxHeight: 760)
         #endif
-        .background(.ultraThickMaterial, in: RoundedRectangle(cornerRadius: 32))
+        .background(
+            LinearGradient(
+                colors: [JULLGlass.panelTop, JULLGlass.panelBottom],
+                startPoint: .top, endPoint: .bottom
+            ),
+            in: RoundedRectangle(cornerRadius: 32, style: .continuous)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 32, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+        }
+        .shadow(color: .black.opacity(0.45), radius: 36, y: 18)
         .focusSection()
         #if os(tvOS)
             .onExitCommand { showPanel = false }
