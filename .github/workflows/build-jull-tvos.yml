@@ -39,6 +39,227 @@ jobs:
 
       # صوت الملعب على tvOS: ربط PlayerVolumeStore بالمحركات كان مقصوراً
       # على macOS، فتغيير أجواء الملعب لا يصل لأي محرك على Apple TV.
+      # تقرير جودة البث: تقييم البت ريت الفعلي وحفظ آخر قياس لكل قناة
+      - name: Apply stream quality report
+        working-directory: lume
+        run: |
+          if [ ! -f patches/StreamQualityReport.swift ]; then
+            echo "ERROR: patches/StreamQualityReport.swift missing" >&2
+            exit 1
+          fi
+          cp patches/StreamQualityReport.swift Lume/Views/Player/StreamQualityReport.swift
+          echo "StreamQualityReport copied"
+          python3 - <<'PYEOF_Q'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'QUALITY PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('quality patched', rel)
+
+          snap = 'Lume/Views/Player/PlayerInfoSnapshot.swift'
+          patch(snap,
+                '    private let detailLevel: StreamInfoDetailLevel\n',
+                '    private let detailLevel: StreamInfoDetailLevel\n    private let liveChannelID: String?\n')
+          patch(snap,
+                '        self.detailLevel = detailLevel\n    }\n',
+                '        self.detailLevel = detailLevel\n'
+                '        liveChannelID = if case let .live(id) = media.contentRef { id } else { nil }\n    }\n\n'
+                '    /// تقييم جودة البث الفعلية من آخر قياس للمحرك، أو nil بلا قياس.\n'
+                '    func qualityRating(sample: PlayerStreamSample?) -> StreamQualityRating? {\n'
+                '        StreamQualityGuide.rating(videoInfo: videoInfo, bitsPerSecond: sample?.bitsPerSecond)\n    }\n\n'
+                '    /// حفظ آخر قياس فعلي للقناة الحية لعرضه في قائمة نسخ الجودة.\n'
+                '    func recordQuality(sample: PlayerStreamSample) {\n'
+                '        guard let liveChannelID else { return }\n'
+                '        StreamQualityStore.record(channelID: liveChannelID, videoInfo: videoInfo, bitsPerSecond: sample.bitsPerSecond)\n    }\n')
+          patch(snap,
+                '        if let bitrate = PlayerBitrateText.text(bitsPerSecond: sample?.bitsPerSecond) {\n            chips.append(bitrate)\n        }\n',
+                '        if let bitrate = PlayerBitrateText.text(bitsPerSecond: sample?.bitsPerSecond) {\n            chips.append(bitrate)\n        }\n'
+                '        if let rating = qualityRating(sample: sample) {\n            chips.append("جودة: \(rating.label)")\n        }\n')
+
+          chips = 'Lume/Views/Player/StreamInfoChipRow.swift'
+          patch(chips,
+                '                if Self.displayed(reading) != Self.displayed(sample) {\n                    sample = reading\n                }\n',
+                '                if Self.displayed(reading) != Self.displayed(sample) {\n                    sample = reading\n                }\n'
+                '                snapshot.recordQuality(sample: reading)\n')
+
+          menu = 'Lume/Views/Player/PlayerQualityButton.swift'
+          patch(menu,
+                '                playerCheckmarkLabel(tagText(variant.tag), verbatimSubtitle: variant.name, checked: isCurrent)\n',
+                '                playerCheckmarkLabel(tagText(variant.tag), verbatimSubtitle: measuredSubtitle(variant), checked: isCurrent)\n')
+          patch(menu,
+                '    private func tagText(_ tag: String?) -> Text {\n',
+                '    /// اسم القناة عند المزوّد، يليه آخر قياس فعلي محفوظ إن وُجد.\n'
+                '    private func measuredSubtitle(_ variant: LiveQualityVariantOption) -> String {\n'
+                '        guard let measured = StreamQualityStore.measurement(forChannelID: variant.id) else {\n'
+                '            return variant.name + " · لم يُقاس بعد"\n        }\n'
+                '        return variant.name + " · " + measured.summary\n    }\n\n'
+                '    private func tagText(_ tag: String?) -> Text {\n')
+          PYEOF_Q
+
+      # دليل EPG: عمود قنوات أوسع وأسماء كاملة، وتمرير عمودي من عمود
+      # القنوات نفسه على الآيفون (العمود مجمّد خارج منطقة التمرير، فالسحب
+      # عليه لم يكن يحرّك الشبكة).
+      - name: Apply EPG guide fixes
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_EPG'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'EPG PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('epg patched', rel)
+
+          comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
+          # tvOS: عمود أوسع وصف أطول واسمان بسطرين بدل سطر مقصوص
+          patch(comp, 'let channelColumnWidth: CGFloat = 340',
+                'let channelColumnWidth: CGFloat = 430')
+          patch(comp, 'rowHeight: 70,', 'rowHeight: 84,')
+          patch(comp, 'focusedBlockHeight: 80,', 'focusedBlockHeight: 94,')
+          # iOS: عمود أوسع وصف أطول وثلاثة أسطر للاسم
+          patch(comp, 'rowHeight: 64,', 'rowHeight: 74,')
+          patch(comp, 'channelColumnWidth: 136,', 'channelColumnWidth: 172,')
+          patch(comp, 'focusedBlockHeight: 64,', 'focusedBlockHeight: 74,')
+          # الدليل المصغّر تحت مشغّل الآيفون
+          patch(comp, 'rowHeight: 48,', 'rowHeight: 58,')
+          patch(comp, 'channelColumnWidth: 104,', 'channelColumnWidth: 132,')
+          patch(comp, 'focusedBlockHeight: 48,', 'focusedBlockHeight: 58,')
+          # ثلاثة أسطر للاسم على كل منصات اللمس/المؤشر (macOS وiOS والمصغّر)
+          p = pathlib.Path(comp)
+          s = p.read_text()
+          n = s.count('channelNameLineLimit: 2,')
+          if n != 3:
+              raise SystemExit(f'EPG PATCH FAILED {comp}: lineLimit 2 count {n}')
+          p.write_text(s.replace('channelNameLineLimit: 2,', 'channelNameLineLimit: 3,'))
+          print('epg patched', comp, 'line limits')
+          patch(comp, 'channelNameLineLimit: 1,', 'channelNameLineLimit: 2,')
+
+          chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
+          # وسوم الجودة تخرج من الاسم إلى شارة صغيرة، والاسم الأصلي لا يتغير
+          patch(chrome,
+                '            logo\n'
+                '            Text(name)\n'
+                '                .font(metrics.channelNameFont)\n'
+                '                .foregroundStyle(isHub ? EPGColors.cardText : .primary)\n'
+                '                .lineLimit(metrics.channelNameLineLimit)\n'
+                '                .frame(maxWidth: .infinity, alignment: .leading)\n',
+                '            logo\n'
+                '            VStack(alignment: .leading, spacing: 3) {\n'
+                '                Text(displayName)\n'
+                '                    .font(metrics.channelNameFont)\n'
+                '                    .foregroundStyle(isHub ? EPGColors.cardText : .primary)\n'
+                '                    .lineLimit(metrics.channelNameLineLimit)\n'
+                '                    .minimumScaleFactor(0.85)\n'
+                '                    .multilineTextAlignment(.leading)\n'
+                '                if let qualityTag {\n'
+                '                    Text(qualityTag)\n'
+                '                        .font(.caption2.weight(.bold))\n'
+                '                        .foregroundStyle(isHub ? EPGColors.cardTextSecondary : .secondary)\n'
+                '                        .padding(.horizontal, 6)\n'
+                '                        .padding(.vertical, 1)\n'
+                '                        .background(.primary.opacity(isHub ? 0.18 : 0.10), in: Capsule())\n'
+                '                }\n'
+                '            }\n'
+                '            .frame(maxWidth: .infinity, alignment: .leading)\n')
+          patch(chrome,
+                '    private var isHub: Bool {\n        highlight == .hub\n    }\n',
+                '    private var isHub: Bool {\n        highlight == .hub\n    }\n\n'
+                '    /// وسوم الجودة المعروفة في أسماء المزوّدين، تُعرض شارةً منفصلة\n'
+                '    /// حتى لا تزحم الاسم؛ الاسم الأصلي يبقى للبحث كما هو.\n'
+                '    private static let qualityTokens = ["3840p", "2160p", "1440p", "1080p", "720p", "576p", "480p", "8K", "4K", "⁸ᴷ", "⁴ᴷ", "UHD", "FHD", "HD", "SD"]\n\n'
+                '    private var nameWords: [String] {\n'
+                '        name.split(separator: " ").map(String.init)\n'
+                '    }\n\n'
+                '    private func isQualityWord(_ word: String) -> Bool {\n'
+                '        let bare = word.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}-–—:")).uppercased()\n'
+                '        return Self.qualityTokens.contains { $0.uppercased() == bare }\n'
+                '    }\n\n'
+                '    private var qualityTag: String? {\n'
+                '        nameWords.first(where: isQualityWord).map {\n'
+                '            $0.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}-–—:"))\n'
+                '        }\n'
+                '    }\n\n'
+                '    /// الاسم للعرض فقط: بلا وسوم جودة وبلا زخارف بادئة، مع بقاء\n'
+                '    /// بادئة المزوّد (NM:/BE:) لأنها تميّز النسخ المكررة.\n'
+                '    private var displayName: String {\n'
+                '        let kept = nameWords.filter { !isQualityWord($0) && $0 != "###" }\n'
+                '        let cleaned = kept.joined(separator: " ")\n'
+                '            .trimmingCharacters(in: CharacterSet(charactersIn: " -–—()"))\n'
+                '        return cleaned.isEmpty ? name : cleaned\n'
+                '    }\n')
+
+          scroller = 'Lume/Views/LiveTV/EPG/EPGGridScroller.swift'
+          # حالة سحب عمود القنوات على منصات اللمس
+          patch(scroller,
+                '    @State private var scrollRequest: EPGScrollRequest?\n',
+                '    @State private var scrollRequest: EPGScrollRequest?\n'
+                '    #if !os(tvOS)\n'
+                '        /// إزاحة الشبكة العمودية عند بدء سحب عمود القنوات.\n'
+                '        @State private var columnDragStartY: CGFloat?\n'
+                '    #endif\n')
+          # تمرير سحب العمود إلى الشبكة
+          patch(scroller,
+                '                EPGFrozenColumn(\n'
+                '                    rows: rows,\n'
+                '                    metrics: metrics,\n'
+                '                    sync: sync,\n'
+                '                    virtualFocus: gridVirtualFocus,\n'
+                '                    onSelectChannel: { onPlay($0.stream) },\n'
+                '                    onStartMultiView: { onStartMultiView($0.stream) }\n'
+                '                )\n',
+                '                EPGFrozenColumn(\n'
+                '                    rows: rows,\n'
+                '                    metrics: metrics,\n'
+                '                    sync: sync,\n'
+                '                    virtualFocus: gridVirtualFocus,\n'
+                '                    onSelectChannel: { onPlay($0.stream) },\n'
+                '                    onStartMultiView: { onStartMultiView($0.stream) }\n'
+                '                )\n'
+                '                #if !os(tvOS)\n'
+                '                // العمود مجمّد خارج منطقة التمرير، فالسحب العمودي عليه\n'
+                '                // يُمرَّر إلى الشبكة حتى تنزل القنوات والبرامج معاً.\n'
+                '                .simultaneousGesture(\n'
+                '                    DragGesture(minimumDistance: 8)\n'
+                '                        .onChanged { value in\n'
+                '                            if columnDragStartY == nil { columnDragStartY = sync.offset.y }\n'
+                '                            let start = columnDragStartY ?? sync.offset.y\n'
+                '                            requestTouchScroll(y: start - value.translation.height, animated: false)\n'
+                '                        }\n'
+                '                        .onEnded { value in\n'
+                '                            let start = columnDragStartY ?? sync.offset.y\n'
+                '                            columnDragStartY = nil\n'
+                '                            requestTouchScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
+                '                        }\n'
+                '                )\n'
+                '                #endif\n')
+          patch(scroller,
+                '    private var gridVirtualFocus: EPGVirtualFocus? {\n',
+                '    #if !os(tvOS)\n'
+                '        /// يحرّك الشبكة عمودياً من سحب عمود القنوات، مع بقاء موضعها\n'
+                '        /// الأفقي؛ العمود والمسطرة يعكسان الإزاحة من الشبكة نفسها.\n'
+                '        private func requestTouchScroll(y: CGFloat, animated: Bool) {\n'
+                '            let maxY = max(0, metrics.contentHeight(rowCount: rows.count) - sync.viewport.height)\n'
+                '            let target = CGPoint(x: sync.offset.x, y: min(max(0, y), maxY))\n'
+                '            scrollRequest = EPGScrollRequest(\n'
+                '                token: (scrollRequest?.token ?? 0) + 1,\n'
+                '                point: target,\n'
+                '                animated: animated\n'
+                '            )\n'
+                '        }\n'
+                '    #endif\n\n'
+                '    private var gridVirtualFocus: EPGVirtualFocus? {\n')
+          PYEOF_EPG
+
+
       - name: Enable stadium volume on tvOS engines
         working-directory: lume
         run: |
