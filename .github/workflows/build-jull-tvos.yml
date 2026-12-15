@@ -37,6 +37,34 @@ jobs:
             echo "PiP overlay applied"
           fi
 
+      # زر المعلّق لا يظهر إلا مع شريط تحكم المشغّل، ولوحته مودال
+      # يعطّل المشغّل خلفها حتى لا تغيّر ضغطات فوق/تحت القناة.
+      - name: Gate commentator button on controls and modal panel
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+          patch("Lume/Views/Player/FullScreenPlayerView.swift", [
+              ("    @State var adoption: PreviewAdoption?\n",
+               "    @State var adoption: PreviewAdoption?\n    @State private var commentatorChrome = CommentatorChromeState.shared\n"),
+              ("                playerView\n                    .ignoresSafeArea()",
+               "                playerView\n                    .disabled(commentatorChrome.panelOpen)\n                    .ignoresSafeArea()"),
+          ])
+          patch("Lume/Views/Player/TVPlayerControlsOverlay.swift", [
+              ("            .onAppear {\n                // Every time the controls reappear",
+               "            .onAppear {\n                CommentatorChromeState.shared.controlsVisible = true\n                // Every time the controls reappear"),
+              ("            .onChange(of: focus) { old, new in",
+               "            .onDisappear { CommentatorChromeState.shared.controlsVisible = false }\n            .onChange(of: focus) { old, new in"),
+          ])
+          PYEOF
+
       # صوت الملعب على tvOS: ربط PlayerVolumeStore بالمحركات كان مقصوراً
       # على macOS، فتغيير أجواء الملعب لا يصل لأي محرك على Apple TV.
       # تقرير جودة البث: تقييم البت ريت الفعلي وحفظ آخر قياس لكل قناة
@@ -259,6 +287,60 @@ jobs:
                 '    private var gridVirtualFocus: EPGVirtualFocus? {\n')
           PYEOF_EPG
 
+
+      # تصميم JULL «زجاجي داكن فخم» باختيار عبدالرحمن: لمسة زرقاء
+      # هادئة وحدود رقيقة في دليل EPG، بألوان ثابتة بلا blur حي.
+      - name: Apply JULL dark glass design
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_GLASS'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'GLASS PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('glass patched', rel)
+
+          comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
+          # لون «الآن/المباشر» أزرق JULL الهادئ بدل الأزرق الصريح
+          patch(comp, '    static let live = Color.blue',
+                '    static let live = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1)')
+          # حد بطاقة التركيز بلمسة زرقاء رقيقة في الوضع الداكن
+          patch(comp, '    static let cardBorder = adaptive(light: .clear, dark: .white.opacity(0.6))',
+                '    static let cardBorder = adaptive(light: .clear, dark: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.55))')
+          # كتلة البرنامج الحي بمسحة زرقاء خفيفة، والمركّزة أوضح
+          patch(comp,
+                '        if isFocused {\n'
+                '            return .primary.opacity(0.18)\n'
+                '        }\n'
+                '        return .primary.opacity(isLive ? 0.12 : 0.05)\n',
+                '        if isFocused {\n'
+                '            return Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.22)\n'
+                '        }\n'
+                '        return isLive ? Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.14) : .primary.opacity(0.05)\n')
+
+          chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
+          # خلية القناة: صفها المركّز بمسحة زرقاء وحد أزرق رقيق،
+          # وغير المركّزة زجاج داكن خفيف بحد أوضح بقليل
+          patch(chrome,
+                '        case .hub: EPGColors.cardFill\n'
+                '        case .row: .primary.opacity(0.15)\n'
+                '        case .none: .primary.opacity(0.05)\n',
+                '        case .hub: EPGColors.cardFill\n'
+                '        case .row: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.18)\n'
+                '        case .none: .primary.opacity(0.07)\n')
+          patch(chrome,
+                '        case .hub: EPGColors.cardBorder\n'
+                '        case .row: .primary.opacity(0.24)\n'
+                '        case .none: .primary.opacity(0.08)\n',
+                '        case .hub: EPGColors.cardBorder\n'
+                '        case .row: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.45)\n'
+                '        case .none: .primary.opacity(0.12)\n')
+          PYEOF_GLASS
 
       - name: Enable stadium volume on tvOS engines
         working-directory: lume
