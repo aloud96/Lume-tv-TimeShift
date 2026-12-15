@@ -243,6 +243,85 @@ enum CommentatorMemory {
     }
 }
 
+/// مصدر صوتي خارجي يزوّده المستخدم بنفسه (رابط مولّد من خدمته،
+/// أو ملف cfg/M3U يلصق نصه، أو رابط توكن من حسابه). التطبيق
+/// يستورد فقط ما يلصقه المستخدم؛ لا يولّد روابط ولا يتجاوز حماية.
+struct ExternalAudioSource: Codable, Identifiable {
+    var id: UUID = UUID()
+    var name: String
+    var urlString: String
+    var url: URL? { URL(string: urlString) }
+}
+
+enum ExternalAudioStore {
+    private static let key = "jull.commentator.externalSources.v1"
+
+    static var sources: [ExternalAudioSource] {
+        get {
+            guard let data = UserDefaults.standard.data(forKey: key),
+                  let list = try? JSONDecoder().decode([ExternalAudioSource].self, from: data)
+            else { return [] }
+            return list
+        }
+        set {
+            if let data = try? JSONEncoder().encode(Array(newValue.prefix(100))) {
+                UserDefaults.standard.set(data, forKey: key)
+            }
+        }
+    }
+
+    /// تحليل نص ملصق: رابط واحد، أو M3U (#EXTINF + رابط)،
+    /// أو cfg (أسطر مفتاح=قيمة فيها روابط). يُرجع مصادر جاهزة
+    /// بأسماء مستخرجة، بحد أقصى 50 مصدراً في الاستيراد الواحد.
+    static func parse(_ text: String, fallbackName: String) -> [ExternalAudioSource] {
+        var found: [ExternalAudioSource] = []
+        var pendingName: String?
+        let urlRegex = try? NSRegularExpression(pattern: #"https?://[^\s"'<>]+"#)
+
+        for rawLine in text.components(separatedBy: .newlines) {
+            let line = rawLine.trimmingCharacters(in: .whitespaces)
+            if line.isEmpty { continue }
+            if line.hasPrefix("#EXTINF") {
+                if let comma = line.lastIndex(of: ",") {
+                    pendingName = String(line[line.index(after: comma)...])
+                        .trimmingCharacters(in: .whitespaces)
+                }
+                continue
+            }
+            // أسطر cfg مثل name=... أو title=...
+            let lower = line.lowercased()
+            if lower.hasPrefix("name=") || lower.hasPrefix("title=") {
+                if let eq = line.firstIndex(of: "=") {
+                    pendingName = String(line[line.index(after: eq)...])
+                        .trimmingCharacters(in: CharacterSet(charactersIn: " \""))
+                }
+                continue
+            }
+            guard let urlRegex,
+                  let match = urlRegex.firstMatch(
+                      in: line, range: NSRange(line.startIndex..., in: line)),
+                  let range = Range(match.range, in: line)
+            else { continue }
+            let urlString = String(line[range])
+                .trimmingCharacters(in: CharacterSet(charactersIn: ".,;)"))
+            guard URL(string: urlString) != nil else { continue }
+            if found.contains(where: { $0.urlString == urlString }) { continue }
+            let name: String
+            if let pendingName, !pendingName.isEmpty {
+                name = pendingName
+            } else if !fallbackName.isEmpty, found.isEmpty {
+                name = fallbackName
+            } else {
+                name = URL(string: urlString)?.host ?? "مصدر صوتي"
+            }
+            found.append(ExternalAudioSource(name: name, urlString: urlString))
+            pendingName = nil
+            if found.count >= 50 { break }
+        }
+        return found
+    }
+}
+
 /// زر المعلّق ولوحة اختياره وضبطه، تظهر فوق المشغّل في البث
 /// المباشر على tvOS.
 struct CommentatorOverlay: View {
@@ -258,6 +337,12 @@ struct CommentatorOverlay: View {
     @State private var levelBeforeCommentator: Float?
     @State private var recents: [CommentatorMemoryEntry] = CommentatorMemory.recents
     @State private var autoResume = CommentatorMemory.autoResume
+    @State private var externalSources: [ExternalAudioSource] = ExternalAudioStore.sources
+    @State private var newSourceName = ""
+    @State private var newSourceText = ""
+    @State private var editingSourceID: UUID?
+    @State private var sourceStatus: [UUID: String] = [:]
+    @State private var importMessage: String?
     @FocusState private var closeFocused: Bool
 
     var body: some View {
@@ -359,6 +444,7 @@ struct CommentatorOverlay: View {
                     if !recents.isEmpty {
                         recentsSection
                     }
+                    externalSection
                     stadiumSection
                     searchSection
                 }
@@ -540,6 +626,176 @@ struct CommentatorOverlay: View {
                 }
             }
         }
+    }
+
+
+    private var externalSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("مصادر صوتية خارجية", systemImage: "antenna.radiowaves.left.and.right")
+                .font(.title3).bold()
+                .lineLimit(1)
+            Text("الصق رابط صوتية من خدمتك، أو نص ملف cfg/M3U، وسيظهر هنا للاختيار كمعلّق.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+
+            if !externalSources.isEmpty {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(externalSources) { source in
+                        HStack(spacing: 14) {
+                            Button {
+                                pickExternal(source)
+                            } label: {
+                                HStack(spacing: 14) {
+                                    Image(systemName: "play.circle.fill")
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(source.name)
+                                            .font(.title3)
+                                            .lineLimit(1)
+                                        if let status = sourceStatus[source.id] {
+                                            Text(status)
+                                                .font(.callout)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 14)
+                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button("اختبار") { testSource(source) }
+                                .font(.headline)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Button {
+                                editingSourceID = source.id
+                                newSourceName = source.name
+                                newSourceText = source.urlString
+                            } label: {
+                                Image(systemName: "pencil")
+                            }
+                            .font(.headline)
+                            Button(role: .destructive) {
+                                externalSources.removeAll { $0.id == source.id }
+                                ExternalAudioStore.sources = externalSources
+                                sourceStatus[source.id] = nil
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .font(.headline)
+                        }
+                    }
+                }
+            }
+
+            TextField("اسم المصدر (اختياري)", text: $newSourceName)
+                .font(.title3)
+            TextField("الصق الرابط أو نص cfg/M3U هنا", text: $newSourceText, axis: .vertical)
+                .font(.title3)
+                .lineLimit(1...4)
+
+            HStack(spacing: 14) {
+                Button(editingSourceID == nil ? "إضافة المصدر" : "حفظ التعديل") {
+                    addExternalSources()
+                }
+                .font(.headline)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                if editingSourceID != nil {
+                    Button("إلغاء التعديل") {
+                        editingSourceID = nil
+                        newSourceName = ""
+                        newSourceText = ""
+                    }
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                }
+                if let importMessage {
+                    Text(importMessage)
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+                Spacer()
+            }
+        }
+    }
+
+    private func addExternalSources() {
+        let parsed = ExternalAudioStore.parse(
+            newSourceText,
+            fallbackName: newSourceName.trimmingCharacters(in: .whitespaces)
+        )
+        guard !parsed.isEmpty else {
+            importMessage = "لم أجد رابطاً صالحاً يبدأ بـ http في النص الملصق."
+            return
+        }
+        if let editingSourceID, let first = parsed.first,
+           let index = externalSources.firstIndex(where: { $0.id == editingSourceID }) {
+            externalSources[index].name = first.name
+            externalSources[index].urlString = first.urlString
+            importMessage = "تم حفظ التعديل."
+        } else {
+            var added = 0
+            for source in parsed
+            where !externalSources.contains(where: { $0.urlString == source.urlString }) {
+                externalSources.append(source)
+                added += 1
+            }
+            importMessage = added > 0
+                ? "أُضيف \(added) مصدر صوتي."
+                : "هذا المصدر موجود أصلاً."
+        }
+        ExternalAudioStore.sources = externalSources
+        editingSourceID = nil
+        newSourceName = ""
+        newSourceText = ""
+    }
+
+    private func testSource(_ source: ExternalAudioSource) {
+        guard let url = source.url else {
+            sourceStatus[source.id] = "✗ رابط غير صالح"
+            return
+        }
+        sourceStatus[source.id] = "جارٍ الاختبار..."
+        Task {
+            var request = URLRequest(url: url)
+            request.httpMethod = "GET"
+            request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+            request.timeoutInterval = 12
+            do {
+                let (_, response) = try await URLSession.shared.data(for: request)
+                if let http = response as? HTTPURLResponse {
+                    sourceStatus[source.id] = (200...299).contains(http.statusCode) || http.statusCode == 206
+                        ? "✓ شغال"
+                        : "✗ رد الخادم \(http.statusCode) — قد يكون منتهياً"
+                } else {
+                    sourceStatus[source.id] = "✓ شغال"
+                }
+            } catch {
+                sourceStatus[source.id] = "✗ تعذر الاتصال — قد يكون منتهياً"
+            }
+        }
+    }
+
+    private func pickExternal(_ source: ExternalAudioSource) {
+        guard let url = source.url else { return }
+        if levelBeforeCommentator == nil {
+            levelBeforeCommentator = playerVolume?.level
+        }
+        let saved = CommentatorMemory.entry(for: url)
+        if let saved {
+            stadiumLevel = saved.stadiumLevel
+        }
+        controller.start(name: source.name, url: url, initialOffset: saved?.offsetSeconds ?? 0)
+        playerVolume?.setLevel(stadiumLevel)
+        saveCurrentToMemory()
+        showPanel = false
     }
 
     // MARK: - المنطق
