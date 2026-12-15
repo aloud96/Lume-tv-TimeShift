@@ -294,6 +294,27 @@ jobs:
                     '            #if os(macOS) || os(tvOS)\n                .playerVolume(coordinator)\n            #endif\n')
           patch('Lume/Views/Player/KSPlayerEngineView.swift', ks_old, ks_new)
 
+          # reassertUserVolume يعمل على tvOS ويقرأ playerVolume، لكن
+          # إعلان الخاصية كان مقصوراً على macOS ففشل تجميع tvOS وحده
+          # (البناءات 31-33). وسّع الإعلان ليشمل tvOS.
+          ks_decl_old = ('    #if os(macOS)\n'
+                         '        /// Drives PiP on macOS in place of the layer\'s `isPipActive`, whose\n'
+                         '        /// delegate leaves the PiP window\'s buttons dead there.\n'
+                         '        @State var macPip = KSMacPictureInPicture()\n'
+                         '        /// Not `private`: re-asserted per stream in `KSPlayerEngineView+Volume`.\n'
+                         '        @Environment(PlayerVolumeStore.self) var playerVolume: PlayerVolumeStore?\n'
+                         '    #endif\n')
+          ks_decl_new = ('    #if os(macOS)\n'
+                         '        /// Drives PiP on macOS in place of the layer\'s `isPipActive`, whose\n'
+                         '        /// delegate leaves the PiP window\'s buttons dead there.\n'
+                         '        @State var macPip = KSMacPictureInPicture()\n'
+                         '    #endif\n'
+                         '    #if os(macOS) || os(tvOS)\n'
+                         '        /// Not `private`: re-asserted per stream in `KSPlayerEngineView+Volume`.\n'
+                         '        @Environment(PlayerVolumeStore.self) var playerVolume: PlayerVolumeStore?\n'
+                         '    #endif\n')
+          patch('Lume/Views/Player/KSPlayerEngineView.swift', ks_decl_old, ks_decl_new)
+
           aether_old = ('            #if os(macOS)\n'
                         '                playerHoverRevealsControls(isControlsVisible, onActivity: onActivity)\n'
                         '                    .playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
@@ -994,7 +1015,11 @@ jobs:
             SWIFT_CROSS_MODULE_OPTIMIZATION=NO \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) SIDE_LOAD' \
             | tee build.log
-          test ${PIPESTATUS[0]} -eq 0
+          status=${PIPESTATUS[0]}
+          if [ "$status" -ne 0 ]; then
+            grep -E "error:" build.log | head -n 20 | while IFS= read -r line; do echo "::error::$line"; done
+          fi
+          test "$status" -eq 0
 
       - name: Package IPA
         run: |
