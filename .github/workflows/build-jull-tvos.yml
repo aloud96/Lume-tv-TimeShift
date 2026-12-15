@@ -37,6 +37,52 @@ jobs:
             echo "PiP overlay applied"
           fi
 
+      # صوت الملعب على tvOS: ربط PlayerVolumeStore بالمحركات كان مقصوراً
+      # على macOS، فتغيير أجواء الملعب لا يصل لأي محرك على Apple TV.
+      - name: Enable stadium volume on tvOS engines
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF2'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'VOLUME PATCH FAILED {rel}: expected 1, found {n}')
+              p.write_text(s.replace(old, new))
+              print('volume patched', rel)
+
+          hover = '            .playerHoverRevealsControls($isControlsVisible, onActivity: resetHideTimer)\n'
+          plain_old = '        #if os(macOS)\n' + hover + '            .playerVolume(coordinator)\n        #endif\n'
+          plain_new = ('        #if os(macOS)\n' + hover + '        #endif\n'
+                       '        #if os(macOS) || os(tvOS)\n            .playerVolume(coordinator)\n        #endif\n')
+          for rel in ['Lume/Views/Player/AVPlayerEngineView.swift',
+                      'Lume/Views/Player/LumeEngineEngineView.swift',
+                      'Lume/Views/Player/VLCPlayerEngineView.swift']:
+              patch(rel, plain_old, plain_new)
+
+          ks_hover = '                .playerHoverRevealsControls($isControlsVisible, onActivity: resetHideTimer)\n'
+          ks_old = ('            #if os(macOS)\n'
+                    '                .onChange(of: macPip.isActive) { _, active in isPipActive = active }\n'
+                    + ks_hover + '                .playerVolume(coordinator)\n            #endif\n')
+          ks_new = ('            #if os(macOS)\n'
+                    '                .onChange(of: macPip.isActive) { _, active in isPipActive = active }\n'
+                    + ks_hover + '            #endif\n'
+                    '            #if os(macOS) || os(tvOS)\n                .playerVolume(coordinator)\n            #endif\n')
+          patch('Lume/Views/Player/KSPlayerEngineView.swift', ks_old, ks_new)
+
+          aether_old = ('            #if os(macOS)\n'
+                        '                playerHoverRevealsControls(isControlsVisible, onActivity: onActivity)\n'
+                        '                    .playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
+          aether_new = ('            #if os(macOS)\n'
+                        '                playerHoverRevealsControls(isControlsVisible, onActivity: onActivity)\n'
+                        '                    .playerVolume(coordinator)\n            #elseif os(tvOS)\n'
+                        '                playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
+          patch('Lume/Views/Player/AetherEngineEngineView.swift', aether_old, aether_new)
+          PYEOF2
+
       # خانات مفاتيح API داخل التطبيق: نسخ شاشة الإعدادات وتعديل قراءة المفاتيح
       - name: Apply in-app API keys settings
         working-directory: lume
@@ -434,19 +480,6 @@ jobs:
                   out.append(replacement)
                   pos = i
               return "".join(out)
-
-          vol_file = pathlib.Path("lume/Lume/Views/Player/KSPlayerEngineView+Volume.swift")
-          if vol_file.exists():
-              s = vol_file.read_text(encoding="utf-8")
-              pattern = re.compile(
-                  r"guard\s+state\s*==\s*\.readyToPlay\s*\|\|\s*state\s*==\s*\.bufferFinished,\s*let\s+playerVolume\s+else\s*\{\s*return\s*\}\s*\n\s*coordinator\.applyUserVolume\([^\n]*\)",
-                  re.S
-              )
-              s2, n = pattern.subn("return // Patched: playerVolume modifier collision", s)
-              print("Patched KSPlayerEngineView+Volume.swift replacements:", n)
-              if n > 0:
-                  os.chmod(vol_file, 0o644)
-                  vol_file.write_text(s2, encoding="utf-8")
 
           comm_file = pathlib.Path("lume/Lume/Views/Player/CommentatorOverlay.swift")
           if comm_file.exists():
