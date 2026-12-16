@@ -617,6 +617,14 @@ struct CommentatorOverlay: View {
     @State private var picturePauseTask: Task<Void, Never>?
     @State private var picturePauseMessage: String?
     @State private var showSearchField = false
+    @State private var searchTotal = 0
+    @State private var searchLimit = 100
+    @State private var showBrowse = false
+    @State private var browseCategories: [Category] = []
+    @State private var selectedCategory: Category?
+    @State private var categoryChannels: [LiveStream] = []
+    @State private var categoryTotal = 0
+    @State private var categoryLimit = 100
     @State private var showSourceForm = false
     private enum PanelFocus: Hashable { case close, firstSync, firstQuick, firstRecent, firstChannel }
     @FocusState private var panelFocus: PanelFocus?
@@ -740,6 +748,7 @@ struct CommentatorOverlay: View {
                             recentsSection
                         }
                         searchSection
+                        browseSection
                         stadiumSection
                         externalSection
                     }
@@ -1111,6 +1120,8 @@ struct CommentatorOverlay: View {
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
+                Text("عرض \(results.count) من \(searchTotal) نتيجة")
+                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                 LazyVStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, stream in
                         Button {
@@ -1131,10 +1142,125 @@ struct CommentatorOverlay: View {
                         }
                         .buttonStyle(CommentatorFocusButtonStyle())
                         .focused($panelFocus, equals: index == 0 ? .firstChannel : nil)
+                        .onAppear {
+                            if index == results.count - 1, results.count < searchTotal {
+                                searchLimit += 100
+                                loadResults()
+                            }
+                        }
+                    }
+                }
+                if results.count < searchTotal {
+                    Button("عرض المزيد من النتائج (\(searchTotal - results.count) متبقية)") {
+                        searchLimit += 100
+                        loadResults()
+                    }
+                    .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                }
+            }
+        }
+    }
+
+    /// تصفح مجلدات/تصنيفات قنواته بحرية بالريموت: كل مجلدات البث
+    /// المباشر الظاهرة، وقنوات المجلد كاملة بتحميل تدريجي وعدّاد.
+    private var browseSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 16) {
+                Label("تصفح المجلدات", systemImage: "folder.fill")
+                    .font(.title3).bold().lineLimit(1)
+                Spacer()
+                Button(showBrowse ? "إخفاء المجلدات" : "فتح المجلدات") {
+                    showBrowse.toggle()
+                    if showBrowse { loadCategories() }
+                }
+                .font(.headline).lineLimit(1)
+                .padding(.horizontal, 18).padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
+            }
+            if showBrowse {
+                if let category = selectedCategory {
+                    HStack(spacing: 16) {
+                        Button("رجوع للمجلدات") { selectedCategory = nil }
+                            .font(.headline).lineLimit(1)
+                            .padding(.horizontal, 18).padding(.vertical, 12)
+                            .buttonStyle(CommentatorFocusButtonStyle())
+                        Text("\(category.name): عرض \(categoryChannels.count) من \(categoryTotal) قناة")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(Array(categoryChannels.enumerated()), id: \.element.id) { index, stream in
+                            Button { pick(stream) } label: {
+                                HStack(spacing: 16) {
+                                    if stream.isFavorite {
+                                        Image(systemName: "heart.fill").foregroundStyle(.red)
+                                    }
+                                    Text(stream.name).font(.title3).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 18).padding(.vertical, 14)
+                            }
+                            .buttonStyle(CommentatorFocusButtonStyle())
+                            .onAppear {
+                                if index == categoryChannels.count - 1,
+                                   categoryChannels.count < categoryTotal {
+                                    categoryLimit += 100
+                                    loadCategoryChannels()
+                                }
+                            }
+                        }
+                    }
+                    if categoryChannels.count < categoryTotal {
+                        Button("عرض المزيد (\(categoryTotal - categoryChannels.count) متبقية)") {
+                            categoryLimit += 100
+                            loadCategoryChannels()
+                        }
+                        .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
+                    }
+                } else {
+                    Text("\(browseCategories.count) مجلداً")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    LazyVStack(alignment: .leading, spacing: 10) {
+                        ForEach(browseCategories) { category in
+                            Button {
+                                selectedCategory = category
+                                categoryLimit = 100
+                                loadCategoryChannels()
+                            } label: {
+                                HStack(spacing: 16) {
+                                    Image(systemName: "folder")
+                                    Text(category.name).font(.title3).lineLimit(1)
+                                    Spacer()
+                                }
+                                .padding(.horizontal, 18).padding(.vertical, 14)
+                            }
+                            .buttonStyle(CommentatorFocusButtonStyle())
+                        }
                     }
                 }
             }
         }
+    }
+
+    private func loadCategories() {
+        let descriptor = FetchDescriptor<Category>(
+            predicate: #Predicate<Category> { $0.typeRaw == "live" && !$0.isHidden },
+            sortBy: [SortDescriptor(\.sortOrder), SortDescriptor(\.name)]
+        )
+        browseCategories = (try? modelContext.fetch(descriptor)) ?? []
+    }
+
+    private func loadCategoryChannels() {
+        guard let category = selectedCategory else { return }
+        let cid = category.id
+        var descriptor = FetchDescriptor<LiveStream>(
+            predicate: #Predicate<LiveStream> { $0.categoryId == cid && !$0.isHidden }
+        )
+        categoryTotal = (try? modelContext.fetchCount(descriptor)) ?? 0
+        descriptor.fetchLimit = categoryLimit
+        let fetched = (try? modelContext.fetch(descriptor)) ?? []
+        categoryChannels = fetched.sorted { $0.name < $1.name }
     }
 
 
@@ -1443,6 +1569,7 @@ struct CommentatorOverlay: View {
     /// المطبّع عربياً، بلا فرز قاعدة بيانات يهزم الحد، والفرز
     /// الخفيف في الذاكرة على ٦٠ نتيجة فقط.
     private func scheduleSearch() {
+        searchLimit = 100
         searchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(250))
@@ -1466,7 +1593,8 @@ struct CommentatorOverlay: View {
                 }
             )
         }
-        descriptor.fetchLimit = 60
+        searchTotal = (try? modelContext.fetchCount(descriptor)) ?? 0
+        descriptor.fetchLimit = searchLimit
         let fetched = (try? modelContext.fetch(descriptor)) ?? []
         results = fetched.sorted {
             if $0.isFavorite != $1.isFavorite { return $0.isFavorite }
