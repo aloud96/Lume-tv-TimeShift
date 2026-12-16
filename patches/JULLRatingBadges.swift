@@ -51,6 +51,18 @@ extension ExternalRating {
         }
         return nil
     }
+
+    /// Ratings to display on a detail screen. MDBList pills when they
+    /// exist; otherwise a single honest TMDB pill built from the local
+    /// TMDB vote average already shown in the hero (0…10), so the row
+    /// never silently vanishes. Empty only when neither exists — the
+    /// view then shows an honest unavailable note. No invented numbers.
+    static func jullDisplayRatings(external: [ExternalRating], localTMDB10: Double?) -> [ExternalRating] {
+        if !external.isEmpty { return external }
+        guard let localTMDB10, localTMDB10 > 0 else { return [] }
+        return [ExternalRating(source: .tmdb,
+                               value: String(format: "%.1f/10", min(localTMDB10, 10)))]
+    }
 }
 
 // MARK: - Score typography
