@@ -1005,3 +1005,5 @@ struct CommentatorOverlay: View {
         }
     }
 }
+
+// إعادة تشغيل بناء بعد إلغاء GitHub لعدم توفر Runner.
