@@ -2168,6 +2168,121 @@ jobs:
           print("JULL smart engine step applied")
           PYEOF_SMART
 
+      # صفحة ممثل: الضغط على الممثل يعرض أعماله من مكتبة عبدالرحمن أولاً
+      # (أفلام ومسلسلات مرتبطة ببيانات الطاقم، دون تكرار النسخ) مع سيرة
+      # TMDB مختصرة إن توفرت وفرز بسيط. وحبوب تقييم مدمجة على هيرو
+      # الرئيسية: IMDb وTMDB وRT وجمهوره فقط، فوق زر التفاصيل.
+      - name: JULL actor page and hero rating pills
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLPersonView.swift ]; then
+            echo "ERROR: patches/JULLPersonView.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLPersonView.swift Lume/Views/Components/Detail/JULLPersonView.swift
+          echo "JULLPersonView copied"
+          python3 - <<'PYEOF_PERSON'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+
+          # iOS cast card becomes a link to the actor page.
+          patch("Lume/Views/Components/Detail/MediaDetailComponents.swift", [
+              ("                    CastCard(member: member)\n",
+               "                    NavigationLink(value: JULLPersonRef(member)) {\n                        CastCard(member: member)\n                    }\n                    .buttonStyle(.plain)\n"),
+          ])
+
+          # tvOS cast cards become links; the card keeps its own focus look
+          # via the link's focus, so drop its separate focusable.
+          for rel in ["Lume/Views/TV/TVMovieDetailView.swift",
+                      "Lume/Views/TV/TVSeriesDetailView.swift"]:
+              patch(rel, [
+                  ("                            TVCastCard(member: member)\n",
+                   "                            NavigationLink(value: JULLPersonRef(member)) {\n                                TVCastCard(member: member)\n                            }\n                            .buttonStyle(.plain)\n"),
+              ])
+          patch("Lume/Views/TV/TVDetailComponents.swift", [
+              ("            .focusable(true)\n            .focused($isFocused)\n",
+               "            .focused($isFocused)\n"),
+          ])
+
+          # Register the actor destination on both detail screens (the tvOS
+          # variants render inside these, so one registration covers both).
+          for rel, tv in [("Lume/Views/Movies/MovieDetailView.swift", "TVMovieDetailView(movie: movie)"),
+                          ("Lume/Views/Series/SeriesDetailView.swift", "TVSeriesDetailView(series: series)")]:
+              patch(rel, [
+                  (f"            {tv}\n",
+                   f"            {tv}\n                .navigationDestination(for: JULLPersonRef.self) {{ JULLPersonView(person: $0) }}\n"),
+                  ("            .background(backgroundColor)\n",
+                   "            .background(backgroundColor)\n            .navigationDestination(for: JULLPersonRef.self) { JULLPersonView(person: $0) }\n"),
+              ])
+
+          # HeroItem exposes stored ratings for the hero pills.
+          patch("Lume/Views/Home/HeroItem.swift", [
+              ("    var homeItem: HomeMediaItem {",
+               "    /// Stored aggregator ratings plus the local TMDB average, for the\n"
+               "    /// compact hero pills (real data only, TMDB pill as fallback).\n"
+               "    var heroRatings: [ExternalRating] {\n"
+               "        switch self {\n"
+               "        case let .movie(movie, _, _):\n"
+               "            return ExternalRating.jullHeroRatings(external: movie.externalRatings,\n"
+               "                                                  localTMDB10: movie.rating > 0 ? movie.rating : nil)\n"
+               "        case let .series(series, _, _):\n"
+               "            return ExternalRating.jullHeroRatings(external: series.externalRatings,\n"
+               "                                                  localTMDB10: Double(series.rating ?? \"\"))\n"
+               "        }\n"
+               "    }\n\n"
+               "    var homeItem: HomeMediaItem {"),
+          ])
+
+          # iOS hero: pills under the overview, above Details.
+          patch("Lume/Views/Home/HeroInfo.swift", [
+              ("            actionButtons\n",
+               "            if !hero.heroRatings.isEmpty {\n"
+               "                JULLHeroRatingsRow(ratings: hero.heroRatings)\n"
+               "            }\n\n"
+               "            actionButtons\n"),
+          ])
+
+          # tvOS hero: same pills, fixed-height slot so slide height and
+          # focus projection never change between heroes.
+          patch("Lume/Views/Home/TVHomeScreen.swift", [
+              ("                // One STRUCTURALLY STABLE Button for every slide",
+               "                JULLHeroRatingsRow(ratings: hero.heroRatings, scale: 1.35)\n"
+               "                    .frame(height: 48, alignment: .leading)\n"
+               "                    .opacity(hero.heroRatings.isEmpty ? 0 : 1)\n\n"
+               "                // One STRUCTURALLY STABLE Button for every slide"),
+          ])
+          print("JULL actor page and hero pills step applied")
+          PYEOF_PERSON
+
+      # تجربة مزامنة حية: مراحل وعدادات صادقة وبوسترات تظهر تدريجياً
+      # ونصائح قصيرة وإلغاء آمن، بدل حلقة تقدم صامتة.
+      - name: JULL live sync experience
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLSyncExperience.swift ]; then
+            echo "ERROR: patches/JULLSyncExperience.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLSyncExperience.swift Lume/Views/Components/Library/JULLSyncExperience.swift
+          echo "JULLSyncExperience copied"
+          python3 - <<'PYEOF_SYNC'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Views/Components/Library/SyncAwareEmptyState.swift")
+          s = p.read_text()
+          old = "            LibrarySyncingPlaceholder(progress: running.progress)\n"
+          new = "            JULLLiveSyncView(progress: running.progress)\n"
+          if s.count(old) != 1:
+              print(f"ANCHOR FAIL sync placeholder count={s.count(old)}"); sys.exit(1)
+          p.write_text(s.replace(old, new))
+          print("JULL live sync step applied")
+          PYEOF_SYNC
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
