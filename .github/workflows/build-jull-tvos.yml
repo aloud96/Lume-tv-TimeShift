@@ -2073,6 +2073,54 @@ jobs:
           ])
           PYEOF3
 
+
+      # إصلاح اختفاء حبوب التقييمات: الصف كان مخفياً عند فراغ
+      # MDBList والجلب الفارغ يُختم طازجاً فيمنع إعادة المحاولة.
+      # الآن حبة TMDB من التقييم المحلي عند الفراغ، وملاحظة صادقة
+      # إن لم يوجد شيء، ولا ختم طزاجة على نتيجة فارغة.
+      - name: JULL ratings row never silently vanishes
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF4'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+          patch("Lume/Views/Components/Detail/ExternalRatingsView.swift", [
+              ("        if !ratings.isEmpty {\n            ScrollView(.horizontal, showsIndicators: false) {\n                chips\n            }\n        }",
+               "        if ratings.isEmpty {\n            Text(\"التقييمات الخارجية غير متاحة حالياً\")\n                .font(.footnote)\n                .foregroundStyle(.secondary)\n        } else {\n            ScrollView(.horizontal, showsIndicators: false) {\n                chips\n            }\n        }"),
+          ])
+          patch("Lume/Views/TV/TVDetailComponents.swift", [
+              ("            if !displayed.isEmpty {\n                HStack(spacing: 22) {",
+               "            if displayed.isEmpty {\n                Text(\"التقييمات الخارجية غير متاحة حالياً\")\n                    .font(.system(size: 22))\n                    .foregroundStyle(.white.opacity(0.55))\n            } else {\n                HStack(spacing: 22) {"),
+          ])
+          patch("Lume/Views/Movies/MovieDetailView.swift", [
+              ("                    if !movie.externalRatings.isEmpty {\n                        ExternalRatingsView(ratings: movie.externalRatings)\n                            .padding(.horizontal, DetailMetrics.contentPadding)\n                    }",
+               "                    ExternalRatingsView(ratings: ExternalRating.jullDisplayRatings(external: movie.externalRatings, localTMDB10: movie.rating > 0 ? movie.rating : nil))\n                        .padding(.horizontal, DetailMetrics.contentPadding)"),
+          ])
+          patch("Lume/Views/Series/SeriesDetailView.swift", [
+              ("                    if !series.externalRatings.isEmpty {\n                        ExternalRatingsView(ratings: series.externalRatings)\n                            .padding(.horizontal, DetailMetrics.contentPadding)\n                    }",
+               "                    ExternalRatingsView(ratings: ExternalRating.jullDisplayRatings(external: series.externalRatings, localTMDB10: series.rating.flatMap(Double.init)))\n                        .padding(.horizontal, DetailMetrics.contentPadding)"),
+          ])
+          patch("Lume/Views/TV/TVMovieDetailView.swift", [
+              ("                    if !movie.externalRatings.isEmpty {\n                        TVExternalRatingsView(ratings: movie.externalRatings)\n                            .padding(.top, 8)\n                    }",
+               "                    TVExternalRatingsView(ratings: ExternalRating.jullDisplayRatings(external: movie.externalRatings, localTMDB10: movie.rating > 0 ? movie.rating : nil))\n                        .padding(.top, 8)"),
+          ])
+          patch("Lume/Views/TV/TVSeriesDetailView.swift", [
+              ("                    if !series.externalRatings.isEmpty {\n                        TVExternalRatingsView(ratings: series.externalRatings)\n                            .padding(.top, 8)\n                    }",
+               "                    TVExternalRatingsView(ratings: ExternalRating.jullDisplayRatings(external: series.externalRatings, localTMDB10: series.rating.flatMap(Double.init)))\n                        .padding(.top, 8)"),
+          ])
+          patch("Lume/Services/Sync/TitleEnrichmentSiblings.swift", [
+              ("            target.externalRatingsData = data\n            target.ratingsEnrichedAt = now",
+               "            target.externalRatingsData = data\n            // JULL: an empty fetch is not fresh — retry next open.\n            target.ratingsEnrichedAt = ratings.isEmpty ? nil : now"),
+          ])
+          print("JULL ratings visibility step applied")
+          PYEOF4
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
