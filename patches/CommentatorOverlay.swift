@@ -80,7 +80,7 @@ import VLCKit
 /// لا يشغّله AVPlayer).
 @MainActor
 @Observable
-final class CommentatorController {
+final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     private(set) var channelName: String?
     private(set) var offsetSeconds: Double = 0
     private(set) var isPlaying = false
@@ -98,6 +98,13 @@ final class CommentatorController {
     /// ثوانٍ متبقية حتى يعود صوت المعلّق من إيقاف المزامنة.
     /// عدّاد صادق محسوب من موعد فعلي، لا رقم اسمي.
     private(set) var pauseRemaining: Double = 0
+    /// حالة صادقة للمعلّق: يعمل / يعيد الاتصال / متوقف للمزامنة.
+    /// لا يموت بصمت أبداً: أي سقوط يظهر هنا ويُعاد الاتصال تلقائياً.
+    private(set) var statusText = ""
+    private(set) var reconnectAttempt = 0
+    /// الفرق المقاس فعلياً: مجموع مدد الإيقاف الحقيقية المقاسة
+    /// بالساعة، لا الرقم الاسمي المطلوب.
+    private(set) var measuredDelaySeconds: Double = 0
 
     @ObservationIgnored private let player = VLCMediaPlayer()
     #if canImport(UIKit)
@@ -106,6 +113,84 @@ final class CommentatorController {
     @ObservationIgnored private var currentURL: URL?
     @ObservationIgnored private var delayTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
+    @ObservationIgnored private var watchdogTask: Task<Void, Never>?
+    @ObservationIgnored private var pauseStartedAt: Date?
+    @ObservationIgnored private var silentSince: Date?
+
+    override init() {
+        super.init()
+        player.delegate = self
+    }
+
+    // MARK: VLCMediaPlayerDelegate — honest state + reconnect
+
+    nonisolated func mediaPlayerStateChanged(_ state: VLCMediaPlayerState) {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.isActive else { return }
+            switch state {
+            case .playing:
+                self.isPlaying = true
+                self.reconnectAttempt = 0
+                self.silentSince = nil
+                if self.pauseRemaining <= 0 { self.statusText = "المعلّق يعمل" }
+                self.player.audio?.volume = Int32(self.volumePercent)
+                self.player.audio?.isMuted = self.volumePercent == 0
+            case .opening, .buffering:
+                if self.pauseRemaining <= 0 { self.statusText = "جاري الاتصال بالمعلّق…" }
+            case .error, .stopped, .ended:
+                if self.pauseRemaining <= 0 {
+                    self.isPlaying = false
+                    self.scheduleReconnect()
+                }
+            case .paused:
+                if self.pauseRemaining <= 0 { self.statusText = "المعلّق متوقف مؤقتاً" }
+            default:
+                break
+            }
+        }
+    }
+
+    /// إعادة اتصال بتراجع متدرج، مع إعادة تطبيق فرق التوقيت
+    /// المحفوظ حتى لا تضيع المزامنة بعد السقوط.
+    private func scheduleReconnect() {
+        guard isActive, currentURL != nil, watchdogTask == nil else { return }
+        reconnectAttempt += 1
+        let backoff = min(pow(2.0, Double(reconnectAttempt - 1)), 15)
+        statusText = "انقطع المعلّق، إعادة اتصال خلال \(Int(backoff)) ث (محاولة \(reconnectAttempt))"
+        watchdogTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(backoff))
+            guard let self, !Task.isCancelled, self.isActive,
+                  let url = self.currentURL else { return }
+            self.watchdogTask = nil
+            self.statusText = "جاري إعادة اتصال المعلّق…"
+            self.play(url: url)
+            if self.offsetSeconds > 0 {
+                self.scheduleResume(after: self.offsetSeconds)
+            }
+            self.startSilenceWatchdog()
+        }
+    }
+
+    /// حارس صمت: إن بقي المشغّل بلا تشغيل فعلي أكثر من ٦ ثوانٍ
+    /// خارج إيقاف المزامنة، يُعامل كسقوط ويُعاد الاتصال.
+    private func startSilenceWatchdog() {
+        Task { [weak self] in
+            while let self, self.isActive, !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard self.isActive else { return }
+                if self.player.isPlaying || self.pauseRemaining > 0 {
+                    self.silentSince = nil
+                } else if let since = self.silentSince {
+                    if Date().timeIntervalSince(since) > 6, self.watchdogTask == nil {
+                        self.silentSince = nil
+                        self.scheduleReconnect()
+                    }
+                } else {
+                    self.silentSince = Date()
+                }
+            }
+        }
+    }
 
     var isActive: Bool {
         channelName != nil
@@ -117,7 +202,11 @@ final class CommentatorController {
         currentURL = url
         offsetSeconds = initialOffset
         videoArmed = showVideo
+        measuredDelaySeconds = 0
+        reconnectAttempt = 0
+        statusText = "جاري الاتصال بالمعلّق…"
         play(url: url)
+        startSilenceWatchdog()
         // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف
         // مؤقت بنفس المدة، والسالب تقريبي من حافة البث المباشر.
         if initialOffset > 0 {
@@ -128,6 +217,8 @@ final class CommentatorController {
     /// إيقاف المعلّق مدة معلومة ثم استئنافه، مع عدّاد تنازلي
     /// حي يراه عبدالرحمن في الاستوديو وشارة PiP.
     private func scheduleResume(after seconds: Double) {
+        if pauseStartedAt == nil { pauseStartedAt = Date() }
+        statusText = "المعلّق متوقف للمزامنة"
         player.pause()
         isPlaying = false
         let deadline = Date().addingTimeInterval(seconds)
@@ -137,6 +228,11 @@ final class CommentatorController {
             try? await Task.sleep(for: .seconds(seconds))
             guard let self, !Task.isCancelled, self.isActive else { return }
             self.pauseRemaining = 0
+            if let started = self.pauseStartedAt {
+                self.measuredDelaySeconds += Date().timeIntervalSince(started)
+                self.pauseStartedAt = nil
+            }
+            self.statusText = "المعلّق يعمل"
             self.player.play()
             self.isPlaying = true
         }
@@ -153,6 +249,7 @@ final class CommentatorController {
     }
 
     private func clearPauseCountdown() {
+        pauseStartedAt = nil
         delayTask?.cancel()
         countdownTask?.cancel()
         pauseRemaining = 0
@@ -186,6 +283,10 @@ final class CommentatorController {
     }
 
     func stop() {
+        watchdogTask?.cancel()
+        watchdogTask = nil
+        statusText = ""
+        reconnectAttempt = 0
         clearPauseCountdown()
         player.stop()
         player.drawable = nil
@@ -671,6 +772,16 @@ struct CommentatorOverlay: View {
     private var activeSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.1f", controller.offsetSeconds)) ث")
+            if !controller.statusText.isEmpty {
+                Label(controller.statusText,
+                      systemImage: controller.reconnectAttempt > 0
+                          ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
+                    .font(.headline)
+                    .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
+            }
+            Text("الفرق المقاس فعلياً: \(String(format: "%.1f", controller.measuredDelaySeconds)) ث إيقاف حقيقي")
+                .font(.callout)
+                .foregroundStyle(.secondary)
                 .font(.title3)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
@@ -950,7 +1061,7 @@ struct CommentatorOverlay: View {
             if showSearchField {
                 TextField("ابحث عن قناة المعلّق...", text: $searchText)
                     .font(.title3)
-                    .onChange(of: searchText) { _, _ in loadResults() }
+                    .onChange(of: searchText) { _, _ in scheduleSearch() }
             }
 
             if results.isEmpty {
@@ -1266,22 +1377,41 @@ struct CommentatorOverlay: View {
         }
     }
 
+    @State private var searchTask: Task<Void, Never>?
+
+    /// بحث معلّق بلا تقطيع: تهدئة ٢٥٠ms، مطابقة على الاسم
+    /// المطبّع عربياً، بلا فرز قاعدة بيانات يهزم الحد، والفرز
+    /// الخفيف في الذاكرة على ٦٠ نتيجة فقط.
+    private func scheduleSearch() {
+        searchTask?.cancel()
+        searchTask = Task {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            loadResults()
+        }
+    }
+
     private func loadResults() {
-        let query = searchText.trimmingCharacters(in: .whitespaces)
+        let query = ArabicSearchNormalizer.normalize(
+            searchText.trimmingCharacters(in: .whitespaces))
         var descriptor: FetchDescriptor<LiveStream>
         if query.isEmpty {
             descriptor = FetchDescriptor(
-                predicate: #Predicate<LiveStream> { $0.isFavorite && !$0.isHidden },
-                sortBy: [SortDescriptor(\.name)]
+                predicate: #Predicate<LiveStream> { $0.isFavorite && !$0.isHidden }
             )
         } else {
             descriptor = FetchDescriptor(
-                predicate: #Predicate<LiveStream> { $0.name.contains(query) && !$0.isHidden },
-                sortBy: [SortDescriptor(\.name)]
+                predicate: #Predicate<LiveStream> {
+                    $0.normalizedName.contains(query) && !$0.isHidden
+                }
             )
         }
         descriptor.fetchLimit = 60
-        results = (try? modelContext.fetch(descriptor)) ?? []
+        let fetched = (try? modelContext.fetch(descriptor)) ?? []
+        results = fetched.sorted {
+            if $0.isFavorite != $1.isFavorite { return $0.isFavorite }
+            return $0.name < $1.name
+        }
     }
 
     private func pick(_ stream: LiveStream) {
