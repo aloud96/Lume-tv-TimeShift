@@ -294,12 +294,12 @@ jobs:
           PYEOF_EPG
 
 
-      # تصميم JULL «زجاجي داكن فخم» باختيار عبدالرحمن: لمسة زرقاء
-      # هادئة وحدود رقيقة في دليل EPG، بألوان ثابتة بلا blur حي.
-      - name: Apply JULL dark glass design
+      # تصميم JULL بأسلوب Apple الأصلي باختيار عبدالرحمن: أسود
+      # ورمادي نظامي وتركيز أبيض في دليل EPG، بلا blur حي.
+      - name: Apply JULL Apple native design
         working-directory: lume
         run: |
-          python3 - <<'PYEOF_GLASS'
+          python3 - <<'PYEOF_APPLE'
           import pathlib
 
           def patch(rel, old, new):
@@ -307,46 +307,64 @@ jobs:
               s = p.read_text()
               n = s.count(old)
               if n != 1:
-                  raise SystemExit(f'GLASS PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+                  raise SystemExit(f'APPLE DESIGN PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('glass patched', rel)
+              print('apple design patched', rel)
 
           comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
-          # لون «الآن/المباشر» أزرق JULL الهادئ بدل الأزرق الصريح
+          # لون «الآن/المباشر» أزرق نظامي مثل مؤشرات Apple
           patch(comp, '    static let live = Color.blue',
-                '    static let live = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1)')
-          # حد بطاقة التركيز بلمسة زرقاء رقيقة في الوضع الداكن
+                '    static let live = Color(.sRGB, red: 10 / 255, green: 132 / 255, blue: 1)')
+          # حد بطاقة التركيز أبيض ناعم مثل بطاقات Apple TV
           patch(comp, '    static let cardBorder = adaptive(light: .clear, dark: .white.opacity(0.6))',
-                '    static let cardBorder = adaptive(light: .clear, dark: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.55))')
-          # كتلة البرنامج الحي بمسحة زرقاء خفيفة، والمركّزة أوضح
+                '    static let cardBorder = adaptive(light: .clear, dark: .white.opacity(0.85))')
+          # كتلة البرنامج: رمادي نظامي، المركّزة أوضح والحية متوسطة
           patch(comp,
                 '        if isFocused {\n'
                 '            return .primary.opacity(0.18)\n'
                 '        }\n'
                 '        return .primary.opacity(isLive ? 0.12 : 0.05)\n',
                 '        if isFocused {\n'
-                '            return Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.22)\n'
+                '            return .primary.opacity(0.28)\n'
                 '        }\n'
-                '        return isLive ? Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.14) : .primary.opacity(0.05)\n')
+                '        return .primary.opacity(isLive ? 0.16 : 0.05)\n')
 
           chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
-          # خلية القناة: صفها المركّز بمسحة زرقاء وحد أزرق رقيق،
-          # وغير المركّزة زجاج داكن خفيف بحد أوضح بقليل
+          # خلية القناة: صفها المركّز رمادي أوضح بحد أبيض ناعم،
+          # وغير المركّزة رمادي خفيف مثل قوائم Apple
           patch(chrome,
                 '        case .hub: EPGColors.cardFill\n'
                 '        case .row: .primary.opacity(0.15)\n'
                 '        case .none: .primary.opacity(0.05)\n',
                 '        case .hub: EPGColors.cardFill\n'
-                '        case .row: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.18)\n'
+                '        case .row: .primary.opacity(0.22)\n'
                 '        case .none: .primary.opacity(0.07)\n')
           patch(chrome,
                 '        case .hub: EPGColors.cardBorder\n'
                 '        case .row: .primary.opacity(0.24)\n'
                 '        case .none: .primary.opacity(0.08)\n',
                 '        case .hub: EPGColors.cardBorder\n'
-                '        case .row: Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1).opacity(0.45)\n'
+                '        case .row: .primary.opacity(0.55)\n'
                 '        case .none: .primary.opacity(0.12)\n')
-          PYEOF_GLASS
+
+          # كل التطبيق بأسلوب Apple: لون تمييز محايد (أسود فاتحاً
+          # وأبيض داكناً) بدل الأزرق، في الرئيسية والأفلام والمسلسلات
+          # والبحث والرياضة والمفضلة والإعدادات وخانات المفاتيح.
+          accent_json = pathlib.Path('Lume/Assets.xcassets/AccentColor.colorset/Contents.json')
+          accent_json.write_text(
+              '{\n  "colors" : [\n'
+              '    { "color" : { "color-space" : "srgb", "components" : '
+              '{ "alpha" : "1.000", "blue" : "0.000", "green" : "0.000", "red" : "0.000" } }, "idiom" : "universal" },\n'
+              '    { "appearances" : [ { "appearance" : "luminosity", "value" : "dark" } ], '
+              '"color" : { "color-space" : "srgb", "components" : '
+              '{ "alpha" : "1.000", "blue" : "1.000", "green" : "1.000", "red" : "1.000" } }, "idiom" : "universal" }\n'
+              '  ],\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n')
+          print('apple design patched AccentColor')
+          # تمييز البث المباشر أبيض محايد بدل أزرق الزجاج السابق
+          patch('Lume/Views/LiveTV/LiveTVPalette.swift',
+                '    static let accent = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1, opacity: 1)',
+                '    static let accent = Color.white')
+          PYEOF_APPLE
 
       - name: Enable stadium volume on tvOS engines
         working-directory: lume
