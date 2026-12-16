@@ -37,9 +37,9 @@ jobs:
             echo "PiP overlay applied"
           fi
 
-      # زر المعلّق لا يظهر إلا مع شريط تحكم المشغّل، ولوحته مودال
-      # يعطّل المشغّل خلفها حتى لا تغيّر ضغطات فوق/تحت القناة.
-      - name: Gate commentator button on controls and modal panel
+      # أيقونة المعلّق داخل صف تحكم المشغّل الأصلي بجانب الصوت
+      # والترجمة، ولوحته مودال يعطّل المشغّل خلفها.
+      - name: Commentator icon in control row and modal panel
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -57,11 +57,17 @@ jobs:
               ("                playerView\n                    .ignoresSafeArea()",
                "                playerView\n                    .disabled(commentatorChrome.panelOpen)\n                    .ignoresSafeArea()"),
           ])
+          patch("Lume/Views/Player/TVPlayerPanels.swift", [
+              ("        case subtitles\n",
+               "        case subtitles\n        case commentator\n"),
+          ])
           patch("Lume/Views/Player/TVPlayerControlsOverlay.swift", [
-              ("            .onAppear {\n                // Every time the controls reappear",
-               "            .onAppear {\n                CommentatorChromeState.shared.controlsVisible = true\n                // Every time the controls reappear"),
+              ("                audioTrackMenu\n                subtitleMenu\n",
+               "                audioTrackMenu\n                subtitleMenu\n                commentatorButton\n"),
+              ("        @ViewBuilder\n        private var audioTrackMenu: some View {",
+               '        @ViewBuilder\n        private var commentatorButton: some View {\n            if media.isLive {\n                Button {\n                    CommentatorChromeState.shared.openPanelToken += 1\n                    onResetHideTimer()\n                } label: {\n                    Image(systemName: "mic.fill")\n                        .overlay(alignment: .topTrailing) {\n                            if CommentatorChromeState.shared.commentatorActive {\n                                Circle().fill(Color.blue).frame(width: 14, height: 14)\n                                    .offset(x: 10, y: -10)\n                            }\n                        }\n                }\n                .buttonStyle(TVPlayerCircleButtonStyle())\n                .focused($focus, equals: .commentator)\n                .accessibilityLabel(Text(CommentatorChromeState.shared.commentatorActive ? "المعلّق يعمل — فتح لوحة المعلّق" : "إضافة معلّق"))\n            }\n        }\n\n' + "        @ViewBuilder\n        private var audioTrackMenu: some View {"),
               ("            .onChange(of: focus) { old, new in",
-               "            .onDisappear { CommentatorChromeState.shared.controlsVisible = false }\n            .onChange(of: focus) { old, new in"),
+               "            .onChange(of: CommentatorChromeState.shared.panelOpen) { _, open in\n                if open { PlayerControlsAutoHide.menuOpened() } else { focus = .commentator }\n            }\n            .onChange(of: focus) { old, new in"),
           ])
           PYEOF
 
