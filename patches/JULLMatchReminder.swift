@@ -37,7 +37,9 @@ struct JULLMatchReminderButton: View {
             .alert("التنبيهات غير مفعّلة", isPresented: $denied) {
                 Button("حسناً", role: .cancel) {}
             } message: {
-                Text("فعّل تنبيهات JULL من إعدادات الجهاز ليصلك تذكير المباراة.")
+                Text(
+                    "فعّل تنبيهات JULL من إعدادات الجهاز ليصلك تذكير المباراة. على Apple TV اضبط التذكير من تطبيق الآيفون."
+                )
             }
         }
     }
@@ -48,6 +50,11 @@ struct JULLMatchReminderButton: View {
     }
 
     private func toggle() async {
+        #if os(tvOS)
+            // محتوى الإشعارات غير متاح على tvOS؛ التذكير يُضبط من الآيفون.
+            denied = true
+            return
+        #else
         let center = UNUserNotificationCenter.current()
         if scheduled {
             center.removePendingNotificationRequests(withIdentifiers: [identifier])
@@ -74,5 +81,6 @@ struct JULLMatchReminderButton: View {
         } catch {
             denied = true
         }
+        #endif
     }
 }

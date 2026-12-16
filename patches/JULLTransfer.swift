@@ -580,7 +580,7 @@ enum JULLTransferError: Error {
                 let preview = AVCaptureVideoPreviewLayer(session: session)
                 preview.videoGravity = .resizeAspectFill
                 preview.frame = controller.view.bounds
-                preview.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
                 controller.view.layer.insertSublayer(preview, at: 0)
                 self.session = session
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -594,7 +594,7 @@ enum JULLTransferError: Error {
                 from _: AVCaptureConnection
             ) {
                 guard !didScan,
-                      let object = metadataObjects.first as? AVMetadataReadableCodeObject,
+                      let object = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
                       let value = object.stringValue
                 else { return }
                 didScan = true
