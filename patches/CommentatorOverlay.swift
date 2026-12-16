@@ -9,6 +9,8 @@
 //  إعادة بناء: تضمين قسم المصادر الصوتية الخارجية في إصدار IPA.
 //  إعادة بناء بعد فشل البناء 34 لعدم توفر Runner من GitHub (لا خطأ كود).
 //  تصميم Apple الأصلي باختيار عبدالرحمن: واجهة Apple TV ومشغّل Apple النظيف.
+//  استوديو مزامنة في النصف السفلي لا يخفي المباراة، بقنوات عربية
+//  سريعة وعدّادات إيقاف صادقة وإيقاف صورة، من فيديو Arena Live.
 
 import Observation
 import SwiftData
@@ -93,6 +95,9 @@ final class CommentatorController {
     private(set) var pipCornerIndex = UserDefaults.standard.integer(forKey: "jull.commentator.pipCorner.v1")
     /// مستوى صوت المعلّق نفسه (0...100)، يُطبَّق فوراً على مشغّله.
     private(set) var volumePercent = 100
+    /// ثوانٍ متبقية حتى يعود صوت المعلّق من إيقاف المزامنة.
+    /// عدّاد صادق محسوب من موعد فعلي، لا رقم اسمي.
+    private(set) var pauseRemaining: Double = 0
 
     @ObservationIgnored private let player = VLCMediaPlayer()
     #if canImport(UIKit)
@@ -100,6 +105,7 @@ final class CommentatorController {
     #endif
     @ObservationIgnored private var currentURL: URL?
     @ObservationIgnored private var delayTask: Task<Void, Never>?
+    @ObservationIgnored private var countdownTask: Task<Void, Never>?
 
     var isActive: Bool {
         channelName != nil
@@ -115,14 +121,59 @@ final class CommentatorController {
         // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف
         // مؤقت بنفس المدة، والسالب تقريبي من حافة البث المباشر.
         if initialOffset > 0 {
-            player.pause()
-            isPlaying = false
-            delayTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(initialOffset))
-                guard let self, !Task.isCancelled, self.isActive else { return }
-                self.player.play()
-                self.isPlaying = true
+            scheduleResume(after: initialOffset)
+        }
+    }
+
+    /// إيقاف المعلّق مدة معلومة ثم استئنافه، مع عدّاد تنازلي
+    /// حي يراه عبدالرحمن في الاستوديو وشارة PiP.
+    private func scheduleResume(after seconds: Double) {
+        player.pause()
+        isPlaying = false
+        let deadline = Date().addingTimeInterval(seconds)
+        pauseRemaining = seconds
+        delayTask?.cancel()
+        delayTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled, self.isActive else { return }
+            self.pauseRemaining = 0
+            self.player.play()
+            self.isPlaying = true
+        }
+        countdownTask?.cancel()
+        countdownTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                let remaining = deadline.timeIntervalSinceNow
+                self.pauseRemaining = max(0, remaining)
+                if remaining <= 0 { return }
+                try? await Task.sleep(for: .milliseconds(100))
             }
+        }
+    }
+
+    private func clearPauseCountdown() {
+        delayTask?.cancel()
+        countdownTask?.cancel()
+        pauseRemaining = 0
+    }
+
+    /// تعديل الفرق المسجل دون لمس التشغيل، عند إيقاف الصورة
+    /// الرئيسية: الصورة تتأخر فالمعلّق يتقدم نسبياً بنفس المدة.
+    func adjustOffset(by delta: Double) {
+        offsetSeconds += delta
+    }
+
+    /// تسليح صورة المعلّق للاستوديو فقط، دون تغيير تفضيل PiP
+    /// المحفوظ: الإظهار داخل الاستوديو والإخفاء خارجه يتبعان
+    /// التفضيل، وفرق التوقيت محفوظ عند أول تسليح.
+    func armVideoForStudio() {
+        guard isActive, !videoArmed, let currentURL else { return }
+        videoArmed = true
+        let remaining = pauseRemaining
+        play(url: currentURL)
+        if remaining > 0 {
+            scheduleResume(after: remaining)
         }
     }
 
@@ -135,7 +186,7 @@ final class CommentatorController {
     }
 
     func stop() {
-        delayTask?.cancel()
+        clearPauseCountdown()
         player.stop()
         player.drawable = nil
         channelName = nil
@@ -157,18 +208,10 @@ final class CommentatorController {
         // والإظهار رؤية فقط والسطح يبقى مُركّباً.
         if show, !videoArmed, isActive, let currentURL {
             videoArmed = true
-            let preservedOffset = offsetSeconds
+            let remaining = pauseRemaining
             play(url: currentURL)
-            if preservedOffset > 0 {
-                player.pause()
-                isPlaying = false
-                delayTask?.cancel()
-                delayTask = Task { [weak self] in
-                    try? await Task.sleep(for: .seconds(preservedOffset))
-                    guard let self, !Task.isCancelled, self.isActive else { return }
-                    self.player.play()
-                    self.isPlaying = true
-                }
+            if remaining > 0 {
+                scheduleResume(after: remaining)
             }
         }
     }
@@ -191,22 +234,18 @@ final class CommentatorController {
         guard isActive else { return }
         offsetSeconds += delta
         if delta > 0 {
-            player.pause()
-            isPlaying = false
-            delayTask?.cancel()
-            delayTask = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(delta))
-                guard let self, !Task.isCancelled, self.isActive else { return }
-                self.player.play()
-                self.isPlaying = true
-            }
+            // ضغطة ثانية أثناء الإيقاف تُضاف للمدة المتبقية فعلاً،
+            // لا تستبدلها، فيطابق العدّاد ما سيحدث.
+            scheduleResume(after: pauseRemaining + delta)
         } else if let currentURL {
+            clearPauseCountdown()
             play(url: currentURL)
         }
     }
 
     func resync() {
         offsetSeconds = 0
+        clearPauseCountdown()
         if let currentURL {
             play(url: currentURL)
         }
@@ -450,9 +489,14 @@ struct CommentatorOverlay: View {
     @State private var editingSourceID: UUID?
     @State private var sourceStatus: [UUID: String] = [:]
     @State private var importMessage: String?
+    @State private var quickChannels: [LiveStream] = []
+    @State private var quickLoaded = false
+    @State private var picturePauseRemaining: Double = 0
+    @State private var picturePauseTask: Task<Void, Never>?
+    @State private var picturePauseMessage: String?
     @State private var showSearchField = false
     @State private var showSourceForm = false
-    private enum PanelFocus: Hashable { case close, firstRecent, firstChannel }
+    private enum PanelFocus: Hashable { case close, firstSync, firstQuick, firstRecent, firstChannel }
     @FocusState private var panelFocus: PanelFocus?
     @State private var chrome = CommentatorChromeState.shared
 
@@ -464,14 +508,16 @@ struct CommentatorOverlay: View {
                 .allowsHitTesting(false)
 
             if showPanel {
+                // استوديو في النصف السفلي: المباراة تستمر ظاهرة في
+                // الأعلى للمقارنة، لا لوحة تغطي الشاشة.
                 panel
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-                    .padding(.horizontal, 60)
-                    .padding(.vertical, 40)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.horizontal, 48)
+                    .padding(.bottom, 36)
             }
         }
         #if canImport(UIKit)
-            .overlay(alignment: pipAlignment) {
+            .overlay(alignment: showPanel ? .topLeading : pipAlignment) {
                 if controller.isActive, controller.videoArmed {
                     VStack(alignment: .leading, spacing: 8) {
                         CommentatorVideoSurface(drawable: controller.videoDrawable)
@@ -482,7 +528,9 @@ struct CommentatorOverlay: View {
                                     .strokeBorder(.white.opacity(0.35), lineWidth: 2)
                             )
                         Label(
-                            "المعلّق: \(controller.channelName ?? "")  •  فرق \(String(format: "%+.1f", controller.offsetSeconds)) ث",
+                            controller.pauseRemaining > 0
+                                ? "المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث"
+                                : "المعلّق: \(controller.channelName ?? "")  •  فرق \(String(format: "%+.1f", controller.offsetSeconds)) ث\(showPanel ? "  •  قارن ساعة المباراة هنا مع الصورة الرئيسية" : "")",
                             systemImage: "pip"
                         )
                         .font(.callout).bold()
@@ -492,7 +540,7 @@ struct CommentatorOverlay: View {
                         .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
                     }
                     .padding(36)
-                    .opacity(controller.showVideo ? 1 : 0)
+                    .opacity(controller.showVideo || showPanel ? 1 : 0)
                     .allowsHitTesting(false)
                 }
             }
@@ -509,12 +557,21 @@ struct CommentatorOverlay: View {
         }
         .onChange(of: chrome.openPanelToken) { _, _ in
             loadResults()
+            loadQuickChannels()
+            controller.armVideoForStudio()
             showPanel = true
+        }
+        .onChange(of: controller.channelName) { _, name in
+            if name != nil, showPanel {
+                controller.armVideoForStudio()
+                panelFocus = .firstSync
+            }
         }
         .onChange(of: controller.isActive) { _, active in
             chrome.commentatorActive = active
         }
         .onDisappear {
+            cancelPicturePause(resume: true)
             chrome.panelOpen = false
             chrome.commentatorActive = false
             saveCurrentToMemory()
@@ -536,7 +593,7 @@ struct CommentatorOverlay: View {
     private var panel: some View {
         VStack(alignment: .leading, spacing: 22) {
             HStack(spacing: 16) {
-                Label("المعلّق (الصوت)", systemImage: "waveform")
+                Label("استوديو مزامنة المعلّق", systemImage: "waveform")
                     .font(.title2).bold()
                     .lineLimit(1)
                 Spacer()
@@ -548,28 +605,39 @@ struct CommentatorOverlay: View {
                     .focused($panelFocus, equals: .close)
             }
 
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 26) {
-                    if controller.isActive {
-                        activeSection
+            ScrollViewReader { proxy in
+                ScrollView(showsIndicators: false) {
+                    VStack(alignment: .leading, spacing: 26) {
+                        if controller.isActive {
+                            activeSection
+                        }
+                        if !quickChannels.isEmpty {
+                            quickSection
+                        }
+                        if !recents.isEmpty {
+                            recentsSection
+                        }
+                        searchSection
+                        stadiumSection
+                        externalSection
                     }
-                    if !recents.isEmpty {
-                        recentsSection
-                    }
-                    searchSection
-                    stadiumSection
-                    externalSection
+                    .padding(.vertical, 4)
+                    .id("studioTop")
                 }
-                .padding(.vertical, 4)
+                .onChange(of: controller.channelName) { _, name in
+                    if name != nil {
+                        withAnimation { proxy.scrollTo("studioTop", anchor: .top) }
+                    }
+                }
             }
         }
         .padding(36)
         #if os(tvOS)
-            .frame(width: 1080)
-            .frame(maxHeight: 920)
+            .frame(maxWidth: 1728)
+            .frame(maxHeight: 540)
         #else
             .frame(maxWidth: 640)
-            .frame(maxHeight: 760)
+            .frame(maxHeight: 620)
         #endif
         .background(
             LinearGradient(
@@ -590,7 +658,13 @@ struct CommentatorOverlay: View {
         #endif
         .onAppear {
             // التركيز يبدأ على أول اختيار فعلي، لا زر الإغلاق في الزاوية.
-            panelFocus = recents.isEmpty ? .firstChannel : .firstRecent
+            if controller.isActive {
+                panelFocus = .firstSync
+            } else if !quickChannels.isEmpty {
+                panelFocus = .firstQuick
+            } else {
+                panelFocus = recents.isEmpty ? .firstChannel : .firstRecent
+            }
         }
     }
 
@@ -601,13 +675,44 @@ struct CommentatorOverlay: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
 
+            if controller.pauseRemaining > 0 {
+                Label(
+                    "المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث",
+                    systemImage: "timer"
+                )
+                .font(.headline)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .background(JULLAppleStyle.selectedFill, in: Capsule())
+            }
+            if picturePauseRemaining > 0 {
+                HStack(spacing: 14) {
+                    Label(
+                        "الصورة متوقفة للمزامنة: تعود خلال \(String(format: "%.1f", picturePauseRemaining)) ث",
+                        systemImage: "pause.circle.fill"
+                    )
+                    .font(.headline)
+                    Button("استئناف الصورة الآن") { cancelPicturePause(resume: true) }
+                        .font(.headline)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
+                }
+            }
+            if let picturePauseMessage {
+                Text(picturePauseMessage)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+            }
+
             HStack(spacing: 14) {
-                ForEach([-5.0, -1.0, -0.2, 0.2, 1.0, 5.0], id: \.self) { delta in
+                ForEach([-5.0, -1.0, -0.5, -0.25, 0.25, 0.5, 1.0, 5.0], id: \.self) { delta in
                     Button(String(format: "%+.1f ث", delta)) {
                         controller.shift(by: delta)
                         saveCurrentToMemory()
                     }
-                    .frame(minWidth: 128)
+                    .frame(minWidth: 118)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                 }
@@ -621,6 +726,33 @@ struct CommentatorOverlay: View {
             }
             .font(.headline)
             .lineLimit(1)
+
+            HStack(spacing: 14) {
+                Text("إيقاف الصورة:")
+                    .font(.headline)
+                    .lineLimit(1)
+                ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { seconds in
+                    Button(String(format: "%.0f ث", seconds)) {
+                        pausePicture(seconds: seconds)
+                    }
+                    .frame(minWidth: 96)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                    .disabled(picturePauseRemaining > 0)
+                }
+                Spacer()
+                Button("تطبيق المزامنة وإغلاق") {
+                    saveCurrentToMemory()
+                    showPanel = false
+                }
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 22)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle(selected: true))
+                .focused($panelFocus, equals: .firstSync)
+            }
+            .font(.headline)
 
             HStack(spacing: 14) {
                 #if canImport(UIKit)
@@ -699,6 +831,33 @@ struct CommentatorOverlay: View {
                 .buttonStyle(CommentatorFocusButtonStyle())
             }
             .font(.headline)
+        }
+    }
+
+    /// قنوات عربية سريعة من اشتراك عبدالرحمن نفسه، بضغطة واحدة
+    /// ويبقى الاستوديو مفتوحاً للمزامنة فوراً.
+    private var quickSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("قنوات عربية سريعة", systemImage: "bolt.fill")
+                .font(.title3).bold()
+                .lineLimit(1)
+            HStack(spacing: 14) {
+                ForEach(Array(quickChannels.enumerated()), id: \.element.id) { index, stream in
+                    Button {
+                        pick(stream)
+                    } label: {
+                        Text(stream.name)
+                            .font(.headline)
+                            .lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 16)
+                    }
+                    .buttonStyle(CommentatorFocusButtonStyle(
+                        selected: controller.channelName == stream.name
+                    ))
+                    .focused($panelFocus, equals: index == 0 ? .firstQuick : nil)
+                }
+            }
         }
     }
 
@@ -1023,10 +1182,89 @@ struct CommentatorOverlay: View {
         controller.start(name: source.name, url: url, initialOffset: saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
-        showPanel = false
+        // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
     }
 
     // MARK: - المنطق
+
+    /// بحث محدود بكلمات القنوات العربية الرياضية في اشتراكه،
+    /// مرة واحدة عند أول فتح، وترتيب beIN 1-4 أولاً.
+    private func loadQuickChannels() {
+        guard !quickLoaded else { return }
+        quickLoaded = true
+        let keywords = ["beIN", "BEIN", "SSC", "الكأس", "ثمانية", "Thmanyah", "أبوظبي", "دبي الرياضية"]
+        var found: [LiveStream] = []
+        var seen = Set<String>()
+        for keyword in keywords {
+            var descriptor = FetchDescriptor<LiveStream>(
+                predicate: #Predicate<LiveStream> { $0.name.contains(keyword) && !$0.isHidden },
+                sortBy: [SortDescriptor(\.name)]
+            )
+            descriptor.fetchLimit = 10
+            for stream in (try? modelContext.fetch(descriptor)) ?? [] {
+                let key = "\(stream.id)"
+                if seen.insert(key).inserted {
+                    found.append(stream)
+                }
+            }
+        }
+        quickChannels = Array(found.sorted { quickRank($0.name) < quickRank($1.name) }.prefix(6))
+    }
+
+    private func quickRank(_ name: String) -> Int {
+        let lower = name.lowercased()
+        if lower.contains("bein") {
+            let number = name.compactMap { $0.wholeNumberValue }.first ?? 9
+            return number
+        }
+        if lower.contains("ssc") { return 20 }
+        if name.contains("الكأس") { return 30 }
+        if name.contains("ثمانية") || lower.contains("thmanyah") { return 40 }
+        if name.contains("أبوظبي") { return 50 }
+        return 60
+    }
+
+    /// إيقاف الصورة الرئيسية مدة معلومة عبر نقل التشغيل المشترك
+    /// لكل المحركات الخمسة، مع عدّاد صادق واستئناف تلقائي.
+    /// الفرق المسجل ينقص بنفس المدة لأن الصورة تأخرت.
+    private func pausePicture(seconds: Double) {
+        guard picturePauseRemaining <= 0 else { return }
+        guard NowPlayingService.shared.jullMainIsPlaying else {
+            picturePauseMessage = "الصورة متوقفة أصلاً، فلم أوقفها مرة ثانية."
+            return
+        }
+        picturePauseMessage = nil
+        NowPlayingService.shared.jullPauseMain()
+        controller.adjustOffset(by: -seconds)
+        saveCurrentToMemory()
+        let deadline = Date().addingTimeInterval(seconds)
+        picturePauseRemaining = seconds
+        picturePauseTask?.cancel()
+        picturePauseTask = Task {
+            while !Task.isCancelled {
+                let remaining = deadline.timeIntervalSinceNow
+                picturePauseRemaining = max(0, remaining)
+                if remaining <= 0 {
+                    NowPlayingService.shared.jullPlayMain()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+    }
+
+    private func cancelPicturePause(resume: Bool) {
+        guard picturePauseRemaining > 0 else { return }
+        let remaining = picturePauseRemaining
+        picturePauseTask?.cancel()
+        picturePauseRemaining = 0
+        if resume {
+            // استئناف مبكر: الفرق يعود بمقدار ما لم يُستهلك.
+            controller.adjustOffset(by: remaining)
+            saveCurrentToMemory()
+            NowPlayingService.shared.jullPlayMain()
+        }
+    }
 
     private func loadResults() {
         let query = searchText.trimmingCharacters(in: .whitespaces)
@@ -1061,7 +1299,7 @@ struct CommentatorOverlay: View {
         controller.start(name: stream.name, url: media.url, initialOffset: saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
-        showPanel = false
+        // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
     }
 
     private func pickRecent(_ entry: CommentatorMemoryEntry) {
@@ -1074,7 +1312,7 @@ struct CommentatorOverlay: View {
         controller.start(name: entry.name, url: url, initialOffset: entry.offsetSeconds)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
-        showPanel = false
+        // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
     }
 
     private func saveCurrentToMemory() {
