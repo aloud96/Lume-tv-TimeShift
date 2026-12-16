@@ -84,7 +84,13 @@ final class CommentatorController {
     private(set) var isPlaying = false
     /// إظهار صورة قناة المعلّق في نافذة مصغّرة (PiP داخل المشغّل)
     /// لضبط المزامنة بالعين. الافتراضي صوت فقط توفيراً للمعالج.
-    private(set) var showVideo = false
+    private(set) var showVideo = UserDefaults.standard.bool(forKey: "jull.commentator.pipVisible.v1")
+    /// سطح الصورة مُركّب ومفكوك الترميز: الإخفاء/الإظهار بعدها
+    /// تغيير رؤية فقط، بلا إعادة تشغيل وبلا تصفير فرق التوقيت.
+    private(set) var videoArmed = false
+    /// حجم نافذة PiP وركنها، محفوظان على الجهاز.
+    private(set) var pipSizeIndex = UserDefaults.standard.integer(forKey: "jull.commentator.pipSize.v1")
+    private(set) var pipCornerIndex = UserDefaults.standard.integer(forKey: "jull.commentator.pipCorner.v1")
     /// مستوى صوت المعلّق نفسه (0...100)، يُطبَّق فوراً على مشغّله.
     private(set) var volumePercent = 100
 
@@ -104,6 +110,7 @@ final class CommentatorController {
         channelName = name
         currentURL = url
         offsetSeconds = initialOffset
+        videoArmed = showVideo
         play(url: url)
         // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف
         // مؤقت بنفس المدة، والسالب تقريبي من حافة البث المباشر.
@@ -135,7 +142,7 @@ final class CommentatorController {
         currentURL = nil
         offsetSeconds = 0
         isPlaying = false
-        showVideo = false
+        videoArmed = false
     }
 
     /// تبديل صورة المعلّق. خيار `:no-video` يُضبط على الوسائط،
@@ -144,10 +151,36 @@ final class CommentatorController {
     func setShowVideo(_ show: Bool) {
         guard show != showVideo else { return }
         showVideo = show
-        if isActive, let currentURL {
-            offsetSeconds = 0
+        UserDefaults.standard.set(show, forKey: "jull.commentator.pipVisible.v1")
+        // أول تفعيل فقط يعيد التشغيل لفك ترميز الصورة، مع إعادة
+        // تطبيق فرق التوقيت الحالي بدل تصفيره. بعدها الإخفاء
+        // والإظهار رؤية فقط والسطح يبقى مُركّباً.
+        if show, !videoArmed, isActive, let currentURL {
+            videoArmed = true
+            let preservedOffset = offsetSeconds
             play(url: currentURL)
+            if preservedOffset > 0 {
+                player.pause()
+                isPlaying = false
+                delayTask?.cancel()
+                delayTask = Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(preservedOffset))
+                    guard let self, !Task.isCancelled, self.isActive else { return }
+                    self.player.play()
+                    self.isPlaying = true
+                }
+            }
         }
+    }
+
+    func cyclePipSize() {
+        pipSizeIndex = (pipSizeIndex + 1) % 3
+        UserDefaults.standard.set(pipSizeIndex, forKey: "jull.commentator.pipSize.v1")
+    }
+
+    func cyclePipCorner() {
+        pipCornerIndex = (pipCornerIndex + 1) % 4
+        UserDefaults.standard.set(pipCornerIndex, forKey: "jull.commentator.pipCorner.v1")
     }
 
     /// ضبط فرق التوقيت: قيمة موجبة تؤخّر صوت المعلّق (إيقاف مؤقت
@@ -183,7 +216,7 @@ final class CommentatorController {
         player.stop()
         let media = VLCMedia(url: url)
         #if canImport(UIKit)
-            if showVideo {
+            if videoArmed {
                 player.drawable = videoDrawable
             } else {
                 player.drawable = nil
@@ -192,8 +225,10 @@ final class CommentatorController {
         #else
             media.addOption(":no-video")
         #endif
-        media.addOption(":network-caching=3000")
-        media.addOption(":live-caching=3000")
+        // كاش أوسع (10 ثوانٍ) يمنح الإيقاف المؤقت للمزامنة هامشاً
+        // أثبت، وجهاز عبدالرحمن 128GB يتحمله بسهولة.
+        media.addOption(":network-caching=10000")
+        media.addOption(":live-caching=10000")
         media.addOption(":http-reconnect=1")
         player.media = media
         player.audio?.volume = Int32(volumePercent)
@@ -432,18 +467,18 @@ struct CommentatorOverlay: View {
             }
         }
         #if canImport(UIKit)
-            .overlay(alignment: .bottomLeading) {
-                if controller.isActive, controller.showVideo {
+            .overlay(alignment: pipAlignment) {
+                if controller.isActive, controller.videoArmed {
                     VStack(alignment: .leading, spacing: 8) {
                         CommentatorVideoSurface(drawable: controller.videoDrawable)
-                            .frame(width: 480, height: 270)
+                            .frame(width: pipWidth, height: pipWidth * 9 / 16)
                             .clipShape(RoundedRectangle(cornerRadius: 16))
                             .overlay(
                                 RoundedRectangle(cornerRadius: 16)
                                     .strokeBorder(.white.opacity(0.35), lineWidth: 2)
                             )
                         Label(
-                            "صورة المعلّق: \(controller.channelName ?? "")",
+                            "المعلّق: \(controller.channelName ?? "")  •  فرق \(String(format: "%+.1f", controller.offsetSeconds)) ث",
                             systemImage: "pip"
                         )
                         .font(.callout).bold()
@@ -453,6 +488,7 @@ struct CommentatorOverlay: View {
                         .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
                     }
                     .padding(36)
+                    .opacity(controller.showVideo ? 1 : 0)
                     .allowsHitTesting(false)
                 }
             }
@@ -481,6 +517,14 @@ struct CommentatorOverlay: View {
             controller.stop()
             restoreStadiumVolume()
         }
+    }
+
+    private var pipWidth: CGFloat {
+        [360, 480, 640][min(max(controller.pipSizeIndex, 0), 2)]
+    }
+
+    private var pipAlignment: Alignment {
+        [.bottomLeading, .bottomTrailing, .topTrailing, .topLeading][min(max(controller.pipCornerIndex, 0), 3)]
     }
 
     // MARK: - اللوحة
@@ -578,6 +622,43 @@ struct CommentatorOverlay: View {
                 #if canImport(UIKit)
                     Button(controller.showVideo ? "إخفاء صورة المعلّق" : "إظهار صورة المعلّق (PiP)") {
                         controller.setShowVideo(!controller.showVideo)
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                #endif
+                Spacer()
+            }
+            .font(.headline)
+
+            HStack(spacing: 14) {
+                #if canImport(UIKit)
+                    Button("حجم PiP") { controller.cyclePipSize() }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
+                    Button("ركن PiP") { controller.cyclePipCorner() }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
+                    Button("-0.1 ث") {
+                        controller.shift(by: -0.1)
+                        saveCurrentToMemory()
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                    Button("+0.1 ث") {
+                        controller.shift(by: 0.1)
+                        saveCurrentToMemory()
                     }
                     .lineLimit(1)
                     .fixedSize(horizontal: true, vertical: false)
