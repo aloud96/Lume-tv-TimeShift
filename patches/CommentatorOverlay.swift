@@ -381,10 +381,12 @@ private struct CommentatorFocusButtonStyle: ButtonStyle {
 @Observable
 final class CommentatorChromeState {
     static let shared = CommentatorChromeState()
-    /// يضبطها شريط تحكم المشغّل عند ظهوره واختفائه.
-    var controlsVisible = false
     /// اللوحة مفتوحة: المشغّل خلفها معطّل تركيزاً وضغطات.
     var panelOpen = false
+    /// معلّق يعمل الآن: شارة على أيقونة المعلّق في صف التحكم.
+    var commentatorActive = false
+    /// يزيد عند ضغط أيقونة المعلّق في صف تحكم المشغّل الأصلي.
+    var openPanelToken = 0
     private init() {}
 }
 
@@ -409,7 +411,10 @@ struct CommentatorOverlay: View {
     @State private var editingSourceID: UUID?
     @State private var sourceStatus: [UUID: String] = [:]
     @State private var importMessage: String?
-    @FocusState private var closeFocused: Bool
+    @State private var showSearchField = false
+    @State private var showSourceForm = false
+    private enum PanelFocus: Hashable { case close, firstRecent, firstChannel }
+    @FocusState private var panelFocus: PanelFocus?
     @State private var chrome = CommentatorChromeState.shared
 
     var body: some View {
@@ -424,33 +429,6 @@ struct CommentatorOverlay: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
                     .padding(.horizontal, 60)
                     .padding(.vertical, 40)
-            } else if chrome.controlsVisible {
-                Button {
-                    showPanel = true
-                    loadResults()
-                } label: {
-                    Label(
-                        controller.isActive
-                            ? "المعلّق: \(controller.channelName ?? "")  •  \(String(format: "%+.1f", controller.offsetSeconds)) ث  •  ملعب \(Int(stadiumLevel * 100))٪"
-                            : "إضافة معلّق",
-                        systemImage: "waveform"
-                    )
-                    .font(.callout).bold()
-                    .lineLimit(1)
-                    .frame(maxWidth: 300)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                }
-                .buttonStyle(CommentatorFocusButtonStyle())
-                // داخل منطقة شريط التحكم السفلي في الزاوية، صغيراً
-                // ومتناسقاً مع أزرار المشغّل، لا وسط الشاشة.
-                #if os(tvOS)
-                    .padding(.bottom, 148)
-                    .padding(.trailing, 80)
-                #else
-                    .padding(.bottom, 24)
-                    .padding(.trailing, 20)
-                #endif
             }
         }
         #if canImport(UIKit)
@@ -489,9 +467,16 @@ struct CommentatorOverlay: View {
         .onChange(of: showPanel) { _, open in
             chrome.panelOpen = open
         }
+        .onChange(of: chrome.openPanelToken) { _, _ in
+            loadResults()
+            showPanel = true
+        }
+        .onChange(of: controller.isActive) { _, active in
+            chrome.commentatorActive = active
+        }
         .onDisappear {
             chrome.panelOpen = false
-            chrome.controlsVisible = false
+            chrome.commentatorActive = false
             saveCurrentToMemory()
             controller.stop()
             restoreStadiumVolume()
@@ -512,7 +497,7 @@ struct CommentatorOverlay: View {
                     .padding(.horizontal, 22)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
-                    .focused($closeFocused)
+                    .focused($panelFocus, equals: .close)
             }
 
             ScrollView(showsIndicators: false) {
@@ -523,9 +508,9 @@ struct CommentatorOverlay: View {
                     if !recents.isEmpty {
                         recentsSection
                     }
-                    externalSection
-                    stadiumSection
                     searchSection
+                    stadiumSection
+                    externalSection
                 }
                 .padding(.vertical, 4)
             }
@@ -555,7 +540,10 @@ struct CommentatorOverlay: View {
             .focusSection()
             .onExitCommand { showPanel = false }
         #endif
-        .onAppear { closeFocused = true }
+        .onAppear {
+            // التركيز يبدأ على أول اختيار فعلي، لا زر الإغلاق في الزاوية.
+            panelFocus = recents.isEmpty ? .firstChannel : .firstRecent
+        }
     }
 
     private var activeSection: some View {
@@ -634,28 +622,28 @@ struct CommentatorOverlay: View {
             Label("معلّقون أخيرون — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
                 .font(.title3).bold()
                 .lineLimit(1)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 14) {
-                    ForEach(recents) { entry in
-                        Button {
-                            pickRecent(entry)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(entry.name)
-                                    .font(.headline)
-                                    .lineLimit(1)
-                                Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
-                                    .font(.callout)
-                                    .lineLimit(1)
-                            }
-                            .frame(width: 280, alignment: .leading)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
-                        }
-                        .buttonStyle(CommentatorFocusButtonStyle())
+            // صفوف عمودية بعرض كامل: النزول بالريموت يمر عليها واحداً واحداً
+            // دون تمرير أفقي يسرق الاتجاهات.
+            ForEach(Array(recents.enumerated()), id: \.element.id) { index, entry in
+                Button {
+                    pickRecent(entry)
+                } label: {
+                    HStack(spacing: 16) {
+                        Image(systemName: "play.circle.fill")
+                        Text(entry.name)
+                            .font(.title3)
+                            .lineLimit(1)
+                        Spacer()
+                        Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 14)
                 }
-                .padding(.vertical, 6)
+                .buttonStyle(CommentatorFocusButtonStyle())
+                .focused($panelFocus, equals: index == 0 ? .firstRecent : nil)
             }
         }
     }
@@ -698,23 +686,39 @@ struct CommentatorOverlay: View {
 
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("اختيار قناة المعلّق")
-                .font(.title3).bold()
+            HStack(spacing: 16) {
+                Text("اختيار قناة المعلّق")
+                    .font(.title3).bold()
+                    .lineLimit(1)
+                Spacer()
+                // حقل البحث خلف زر حتى لا يلتقط التركيز في طريق التنقل.
+                Button(showSearchField ? "إخفاء البحث" : "بحث بالاسم") {
+                    showSearchField.toggle()
+                    if !showSearchField { searchText = "" }
+                }
+                .font(.headline)
                 .lineLimit(1)
-            TextField("ابحث عن قناة المعلّق...", text: $searchText)
-                .font(.title3)
-                .onChange(of: searchText) { _, _ in loadResults() }
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
+            }
+            if showSearchField {
+                TextField("ابحث عن قناة المعلّق...", text: $searchText)
+                    .font(.title3)
+                    .onChange(of: searchText) { _, _ in loadResults() }
+            }
 
             if results.isEmpty {
                 Text(searchText.isEmpty
-                    ? "لا توجد قنوات مفضلة — ابحث باسم قناة المعلّق."
+                    ? "لا توجد قنوات مفضلة — اضغط «بحث بالاسم»."
                     : "لا نتائج مطابقة.")
                     .font(.headline)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 12)
             } else {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    ForEach(results, id: \.id) { stream in
+                    ForEach(Array(results.enumerated()), id: \.element.id) { index, stream in
                         Button {
                             pick(stream)
                         } label: {
@@ -732,6 +736,7 @@ struct CommentatorOverlay: View {
                             .padding(.vertical, 14)
                         }
                         .buttonStyle(CommentatorFocusButtonStyle())
+                        .focused($panelFocus, equals: index == 0 ? .firstChannel : nil)
                     }
                 }
             }
@@ -748,6 +753,16 @@ struct CommentatorOverlay: View {
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
+            // حقول الإضافة والإدارة خلف زر حتى لا تعترض تنقل الريموت.
+            Button(showSourceForm ? "إخفاء الإضافة والإدارة" : "إضافة أو إدارة مصدر خارجي") {
+                showSourceForm.toggle()
+            }
+            .font(.headline)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 12)
+            .buttonStyle(CommentatorFocusButtonStyle())
 
             if !externalSources.isEmpty {
                 LazyVStack(alignment: .leading, spacing: 10) {
@@ -782,6 +797,7 @@ struct CommentatorOverlay: View {
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
                                 .buttonStyle(CommentatorFocusButtonStyle())
+                            if showSourceForm {
                             Button {
                                 editingSourceID = source.id
                                 newSourceName = source.name
@@ -804,11 +820,13 @@ struct CommentatorOverlay: View {
                             .padding(.horizontal, 16)
                             .padding(.vertical, 12)
                             .buttonStyle(CommentatorFocusButtonStyle())
+                            }
                         }
                     }
                 }
             }
 
+            if showSourceForm {
             TextField("اسم المصدر (اختياري)", text: $newSourceName)
                 .font(.title3)
             TextField("الصق الرابط أو نص cfg/M3U هنا", text: $newSourceText, axis: .vertical)
@@ -845,6 +863,7 @@ struct CommentatorOverlay: View {
                         .lineLimit(2)
                 }
                 Spacer()
+            }
             }
         }
     }
