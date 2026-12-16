@@ -278,3 +278,42 @@ private struct BucketShape: Shape {
         return path
     }
 }
+
+// MARK: - Home hero ratings (compact, 3–4 pills only)
+
+extension ExternalRating {
+    /// The hero subset: IMDb, TMDB, Rotten Tomatoes and its audience —
+    /// never all seven, so the home hero stays uncluttered. Falls back to
+    /// the honest local TMDB pill when no external ratings are stored.
+    static func jullHeroRatings(external: [ExternalRating], localTMDB10: Double?) -> [ExternalRating] {
+        let wanted: [Source] = [.imdb, .tmdb, .rottenTomatoes, .rtAudience]
+        let picked = wanted.compactMap { source in external.first { $0.source == source } }
+        if !picked.isEmpty { return picked }
+        return jullDisplayRatings(external: [], localTMDB10: localTMDB10)
+    }
+}
+
+/// Compact rating pills for the home hero, under the overview and above
+/// the Details button. Same native badges as the detail screens, on a
+/// calm dark capsule — no blur, no shadows, light on tvOS.
+struct JULLHeroRatingsRow: View {
+    let ratings: [ExternalRating]
+    var scale: CGFloat = 1
+
+    var body: some View {
+        HStack(spacing: 10 * scale) {
+            ForEach(ratings) { rating in
+                HStack(spacing: 7 * scale) {
+                    JULLRatingBrandBadge(rating: rating, scale: scale)
+                    JULLRatingScoreText(rating: rating,
+                                        primarySize: 16 * scale,
+                                        primaryColor: .white)
+                }
+                .padding(.horizontal, 10 * scale)
+                .padding(.vertical, 6 * scale)
+                .background(.black.opacity(0.45), in: Capsule())
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}

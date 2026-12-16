@@ -1,0 +1,300 @@
+//
+//  JULLPersonView.swift
+//  JULL
+//
+//  Actor page: tapping a cast member shows their works from the user's own
+//  library first (movies + series, deduped across copies), with a short
+//  TMDB biography when available. Nothing is invented — a title appears
+//  only if a CastMember row links this person to a library title, and the
+//  biography comes from TMDB or stays absent.
+//
+
+import SwiftData
+import SwiftUI
+
+/// Navigation value for the actor page, built from a cast row.
+struct JULLPersonRef: Hashable {
+    let tmdbPersonId: Int
+    let name: String
+    let profilePath: String?
+
+    init(_ member: CastMember) {
+        tmdbPersonId = member.tmdbPersonId
+        name = member.name
+        profilePath = member.profilePath
+    }
+}
+
+private struct JULLPersonBio: Decodable {
+    let biography: String?
+    let birthday: String?
+    let placeOfBirth: String?
+    let profilePath: String?
+
+    enum CodingKeys: String, CodingKey {
+        case biography
+        case birthday
+        case placeOfBirth = "place_of_birth"
+        case profilePath = "profile_path"
+    }
+}
+
+struct JULLPersonView: View {
+    let person: JULLPersonRef
+
+    @Query private var castRows: [CastMember]
+    @State private var bio: JULLPersonBio?
+    @State private var sort: JULLPersonSort = .newest
+
+    init(person: JULLPersonRef) {
+        self.person = person
+        let id = person.tmdbPersonId
+        _castRows = Query(filter: #Predicate<CastMember> { $0.tmdbPersonId == id })
+    }
+
+    private enum JULLPersonSort: String, CaseIterable {
+        case newest = "الأحدث"
+        case rating = "الأعلى تقييماً"
+        case name = "الاسم"
+    }
+
+    // MARK: Library works (deduped across copies of the same title)
+
+    private var movies: [Movie] {
+        var best: [String: Movie] = [:]
+        for movie in castRows.compactMap(\.movie) {
+            let key = movie.tmdbId.map { "tmdb-\($0)" } ?? movie.titleGroupKey ?? movie.id
+            if let existing = best[key] {
+                if copyScore(movie) > copyScore(existing) { best[key] = movie }
+            } else {
+                best[key] = movie
+            }
+        }
+        return sorted(Array(best.values),
+                      date: { $0.releaseDate }, rating: { $0.rating }, name: { $0.name })
+    }
+
+    private var seriesList: [Series] {
+        var best: [String: Series] = [:]
+        for series in castRows.compactMap(\.series) {
+            let key = series.tmdbId.map { "tmdb-\($0)" } ?? series.titleGroupKey ?? series.id
+            if let existing = best[key] {
+                if series.isCategoryGroupPrimary, !existing.isCategoryGroupPrimary {
+                    best[key] = series
+                }
+            } else {
+                best[key] = series
+            }
+        }
+        return sorted(Array(best.values),
+                      date: { $0.releaseDate },
+                      rating: { Double($0.rating ?? "") ?? 0 },
+                      name: { $0.name })
+    }
+
+    private func copyScore(_ movie: Movie) -> Int {
+        (movie.isCategoryGroupPrimary ? 4 : 0)
+            + (movie.isWatched ? 2 : 0)
+            + (movie.watchProgress > 0 ? 1 : 0)
+    }
+
+    private func sorted<T>(_ items: [T],
+                           date: (T) -> String?,
+                           rating: (T) -> Double,
+                           name: (T) -> String) -> [T] {
+        switch sort {
+        case .newest:
+            return items.sorted { (date($0) ?? "") > (date($1) ?? "") }
+        case .rating:
+            return items.sorted { rating($0) > rating($1) }
+        case .name:
+            return items.sorted { name($0) < name($1) }
+        }
+    }
+
+    private var totalCount: Int { movies.count + seriesList.count }
+
+    // MARK: Body
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                header
+                sortBar
+                if totalCount == 0 {
+                    Text("لا أعمال لهذا الممثل في مكتبتك بعد. تظهر الأعمال هنا متى ارتبطت بيانات الطاقم بعناوين اشتراكك.")
+                        .foregroundStyle(.secondary)
+                }
+                if !movies.isEmpty {
+                    sectionTitle("أفلام", count: movies.count)
+                    grid {
+                        ForEach(movies) { movie in
+                            NavigationLink(value: movie) {
+                                MovieCardView(movie: movie, fillsWidth: true)
+                                    .overlay(alignment: .topTrailing) {
+                                        ratingPill(movie.rating)
+                                    }
+                                    .overlay(alignment: .bottom) {
+                                        progressBar(movie)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                if !seriesList.isEmpty {
+                    sectionTitle("مسلسلات", count: seriesList.count)
+                    grid {
+                        ForEach(seriesList) { series in
+                            NavigationLink(value: series) {
+                                SeriesCardView(series: series, fillsWidth: true)
+                                    .overlay(alignment: .topTrailing) {
+                                        ratingPill(Double(series.rating ?? "") ?? 0)
+                                    }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 32)
+        }
+        .navigationTitle(person.name)
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+        #endif
+        .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
+        .navigationDestination(for: Series.self) { SeriesDetailView(series: $0) }
+        .task(id: person.tmdbPersonId) { await loadBio() }
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 24) {
+            CachedAsyncImage(
+                url: TMDBClient.profileURL(bio?.profilePath ?? person.profilePath, size: "w342"),
+                maxPixelSize: 220
+            ) { phase in
+                switch phase {
+                case let .success(image):
+                    image.resizable().aspectRatio(contentMode: .fill)
+                default:
+                    Rectangle().fill(Color.gray.opacity(0.25))
+                        .overlay {
+                            Image(systemName: "person.fill")
+                                .font(.largeTitle)
+                                .foregroundStyle(.secondary)
+                        }
+                }
+            }
+            .frame(width: 140, height: 140)
+            .clipShape(Circle())
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text(person.name)
+                    .font(.largeTitle.weight(.bold))
+                    .lineLimit(2)
+                if let meta = bioMeta {
+                    Text(meta)
+                        .foregroundStyle(.secondary)
+                }
+                Text("\(totalCount) عنواناً في مكتبتك")
+                    .font(.headline)
+                if let biography = bio?.biography, !biography.isEmpty {
+                    Text(biography)
+                        .lineLimit(6)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var bioMeta: String? {
+        let parts = [bio?.birthday, bio?.placeOfBirth]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    private var sortBar: some View {
+        HStack(spacing: 12) {
+            Text("فرز:")
+                .foregroundStyle(.secondary)
+            ForEach(JULLPersonSort.allCases, id: \.self) { option in
+                Button(option.rawValue) { sort = option }
+                    .buttonStyle(.bordered)
+                    .tint(sort == option ? .primary : .secondary)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func sectionTitle(_ title: String, count: Int) -> some View {
+        HStack(spacing: 8) {
+            Text(title).font(.title2.weight(.bold))
+            Text("\(count)").foregroundStyle(.secondary)
+        }
+    }
+
+    private func grid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: 170), spacing: 20)],
+            alignment: .leading,
+            spacing: 24
+        ) {
+            content()
+        }
+    }
+
+    @ViewBuilder
+    private func ratingPill(_ rating: Double) -> some View {
+        if rating > 0 {
+            Label(String(format: "%.1f", min(rating, 10)), systemImage: "star.fill")
+                .font(.caption.weight(.bold))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(.black.opacity(0.65), in: Capsule())
+                .foregroundStyle(.white)
+                .padding(8)
+        }
+    }
+
+    @ViewBuilder
+    private func progressBar(_ movie: Movie) -> some View {
+        if let duration = movie.durationSecs, duration > 0,
+           movie.watchProgress > 0, !movie.isWatched {
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.3))
+                    Rectangle().fill(.white)
+                        .frame(width: geo.size.width * min(movie.watchProgress / Double(duration), 1))
+                }
+            }
+            .frame(height: 4)
+            .padding(.horizontal, 8)
+            .padding(.bottom, 64)
+        }
+    }
+
+    // MARK: TMDB biography (real data only; absent stays absent)
+
+    private func loadBio() async {
+        guard person.tmdbPersonId > 0,
+              let token = JULLAPIKeys.resolved(for: "TMDBAccessToken") else { return }
+        // Arabic first; many biographies exist only in English on TMDB.
+        for language in ["ar-SA", "en-US"] {
+            guard let url = URL(string: "https://api.themoviedb.org/3/person/\(person.tmdbPersonId)?language=\(language)")
+            else { continue }
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "accept")
+            guard let (data, response) = try? await URLSession.shared.data(for: request),
+                  (response as? HTTPURLResponse)?.statusCode == 200,
+                  let decoded = try? JSONDecoder().decode(JULLPersonBio.self, from: data)
+            else { continue }
+            bio = decoded
+            if let biography = decoded.biography, !biography.isEmpty { return }
+        }
+    }
+}
