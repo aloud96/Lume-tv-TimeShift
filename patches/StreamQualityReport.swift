@@ -54,9 +54,18 @@ nonisolated enum StreamQualityGuide {
         let megabits = bitsPerSecond / 1_000_000
         var thresholds = hevcThresholds(width: videoInfo.width)
         let codec = videoInfo.codec.flatMap(PlayerCodecLabel.video)
+        // كفاءة الترميز: H.264 وأقدم يحتاج أعلى، وAV1 أخف من HEVC.
+        var codecFactor = 1.0
         if codec == "H.264" || codec == "MPEG-2" || codec == "MPEG-4" {
-            thresholds = (thresholds.excellent * 1.4, thresholds.good * 1.4, thresholds.acceptable * 1.4)
+            codecFactor = 1.4
+        } else if codec == "AV1" {
+            codecFactor = 0.75
         }
+        // البث الرياضي 50/60 إطاراً يحتاج بت ريت أعلى من 25/30
+        // لنفس النظافة، فالحدود ترتفع مع الإطارات باعتدال.
+        let fpsFactor = videoInfo.fps >= 48 ? 1.25 : 1.0
+        let factor = codecFactor * fpsFactor
+        thresholds = (thresholds.excellent * factor, thresholds.good * factor, thresholds.acceptable * factor)
         if megabits >= thresholds.excellent { return .excellent }
         if megabits >= thresholds.good { return .good }
         if megabits >= thresholds.acceptable { return .acceptable }
@@ -71,11 +80,18 @@ nonisolated struct StreamQualityMeasurement: Codable, Equatable {
     let qualityTag: String
     let codec: String?
     let date: Date
+    /// وسم النطاق الديناميكي المقاس فعلاً (HDR10/HDR10+/HLG/DV)، أو nil
+    /// لقناة SDR أو قياس قديم قبل وجود الحقل. يقرأه اختيار المحرك الذكي
+    /// ليقدّم AVPlayer لقناة ثبت أنها HDR في تشغيل سابق.
+    var dynamicRangeLabel: String?
 
-    /// سطر مختصر: «فعلي 7.9 Mb/s · ممتاز».
+    /// سطر مختصر: «فعلي 7.9 Mb/s · ممتاز»، مع عمر القياس إن قدم
+    /// حتى لا يُقرأ قياس قديم كأنه حالي.
     var summary: String {
         let rate = megabitsPerSecond.formatted(.number.precision(.fractionLength(1)))
-        return "فعلي \(rate) Mb/s · \(rating.label)"
+        let base = "فعلي \(rate) Mb/s · \(rating.label)"
+        let ageDays = Int(Date().timeIntervalSince(date) / 86_400)
+        return ageDays >= 1 ? "\(base) · قبل \(ageDays) يوم" : base
     }
 }
 
@@ -85,6 +101,22 @@ nonisolated enum StreamQualityStore {
     private static let key = "jull.streamQuality.v1"
     private static let cap = 300
     private static let minWriteInterval: TimeInterval = 20
+    /// متوسط متحرك أسي لكل قناة أثناء الجلسة: عيّنة لحظية واحدة
+    /// (بداية تشغيل أو مشهد هادئ في VBR) لا تصنع تقييماً.
+    private static let emaLock = NSLock()
+    private nonisolated(unsafe) static var emaByChannel: [String: Double] = [:]
+
+    private static func smoothed(channelID: String, bitsPerSecond: Double) -> Double {
+        emaLock.lock()
+        defer { emaLock.unlock() }
+        let previous = emaByChannel[channelID]
+        let value = previous.map { $0 * 0.8 + bitsPerSecond * 0.2 } ?? bitsPerSecond
+        if emaByChannel.count > 64, previous == nil {
+            emaByChannel.removeAll()
+        }
+        emaByChannel[channelID] = value
+        return value
+    }
 
     static func measurement(forChannelID id: String) -> StreamQualityMeasurement? {
         load()[id]
@@ -92,8 +124,10 @@ nonisolated enum StreamQualityStore {
 
     static func record(channelID: String, videoInfo: PlayerVideoInfo?, bitsPerSecond: Double?) {
         guard let videoInfo,
-              let bitsPerSecond, bitsPerSecond > 0,
-              let rating = StreamQualityGuide.rating(videoInfo: videoInfo, bitsPerSecond: bitsPerSecond)
+              let rawBitsPerSecond = bitsPerSecond, rawBitsPerSecond > 0
+        else { return }
+        let bitsPerSecond = smoothed(channelID: channelID, bitsPerSecond: rawBitsPerSecond)
+        guard let rating = StreamQualityGuide.rating(videoInfo: videoInfo, bitsPerSecond: bitsPerSecond)
         else { return }
         var all = load()
         let now = Date()
@@ -107,7 +141,8 @@ nonisolated enum StreamQualityStore {
             megabitsPerSecond: bitsPerSecond / 1_000_000,
             qualityTag: videoInfo.qualityTag,
             codec: videoInfo.codec.flatMap(PlayerCodecLabel.video),
-            date: now
+            date: now,
+            dynamicRangeLabel: videoInfo.dynamicRange?.label
         )
         if all.count > cap {
             let excess = all.count - cap
