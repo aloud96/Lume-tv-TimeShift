@@ -430,6 +430,25 @@ enum CommentatorMemory {
     static func entry(for url: URL) -> CommentatorMemoryEntry? {
         recents.first { $0.urlString == url.absoluteString }
     }
+
+    /// ذاكرة إزاحة لكل زوج (قناة صورة + مصدر معلّق): نفس المعلّق
+    /// مع قناة صورة أخرى قد يحتاج فرقاً مختلفاً تماماً.
+    private static let pairKey = "jull.commentator.pairOffsets.v1"
+
+    static func pairOffset(picture: String, url: URL) -> Double? {
+        guard !picture.isEmpty,
+              let dict = UserDefaults.standard.dictionary(forKey: pairKey) as? [String: Double]
+        else { return nil }
+        return dict[picture + "|" + url.absoluteString]
+    }
+
+    static func rememberPair(picture: String, url: URL, offset: Double) {
+        guard !picture.isEmpty else { return }
+        var dict = UserDefaults.standard.dictionary(forKey: pairKey) as? [String: Double] ?? [:]
+        dict[picture + "|" + url.absoluteString] = offset
+        if dict.count > 200 { dict = Dictionary(uniqueKeysWithValues: Array(dict.prefix(200))) }
+        UserDefaults.standard.set(dict, forKey: pairKey)
+    }
 }
 
 /// مصدر صوتي خارجي يزوّده المستخدم بنفسه (رابط مولّد من خدمته،
@@ -572,6 +591,8 @@ final class CommentatorChromeState {
 /// زر المعلّق ولوحة اختياره وضبطه، تظهر فوق المشغّل في البث
 /// المباشر على tvOS.
 struct CommentatorOverlay: View {
+    /// معرّف قناة الصورة الحالية لذاكرة إزاحة الزوج.
+    var pictureKey: String = ""
     @Environment(\.modelContext) private var modelContext
     @Environment(PlayerVolumeStore.self) private var playerVolume: PlayerVolumeStore?
     @Query private var playlists: [Playlist]
@@ -631,7 +652,7 @@ struct CommentatorOverlay: View {
                         Label(
                             controller.pauseRemaining > 0
                                 ? "المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث"
-                                : "المعلّق: \(controller.channelName ?? "")  •  فرق \(String(format: "%+.1f", controller.offsetSeconds)) ث\(showPanel ? "  •  قارن ساعة المباراة هنا مع الصورة الرئيسية" : "")",
+                                : "المعلّق: \(controller.channelName ?? "")  •  فرق \(String(format: "%+.2f", controller.offsetSeconds)) ث\(showPanel ? "  •  قارن ساعة المباراة هنا مع الصورة الرئيسية" : "")",
                             systemImage: "pip"
                         )
                         .font(.callout).bold()
@@ -771,7 +792,7 @@ struct CommentatorOverlay: View {
 
     private var activeSection: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.1f", controller.offsetSeconds)) ث")
+            Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.2f", controller.offsetSeconds)) ث")
             if !controller.statusText.isEmpty {
                 Label(controller.statusText,
                       systemImage: controller.reconnectAttempt > 0
@@ -779,7 +800,7 @@ struct CommentatorOverlay: View {
                     .font(.headline)
                     .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
             }
-            Text("الفرق المقاس فعلياً: \(String(format: "%.1f", controller.measuredDelaySeconds)) ث إيقاف حقيقي")
+            Text("الفرق المقاس فعلياً: \(String(format: "%.2f", controller.measuredDelaySeconds)) ث إيقاف حقيقي")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .font(.title3)
@@ -894,6 +915,24 @@ struct CommentatorOverlay: View {
                         .padding(.horizontal, 18)
                         .padding(.vertical, 12)
                         .buttonStyle(CommentatorFocusButtonStyle())
+                    Button("-0.05 ث") {
+                        controller.shift(by: -0.05)
+                        saveCurrentToMemory()
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                    Button("+0.05 ث") {
+                        controller.shift(by: 0.05)
+                        saveCurrentToMemory()
+                    }
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
                     Button("-0.1 ث") {
                         controller.shift(by: -0.1)
                         saveCurrentToMemory()
@@ -1311,7 +1350,7 @@ struct CommentatorOverlay: View {
             stadiumLevel = saved.stadiumLevel
             controller.setVolume(percent: saved.commentatorVolume ?? 100)
         }
-        controller.start(name: source.name, url: url, initialOffset: saved?.offsetSeconds ?? 0)
+        controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1447,7 +1486,7 @@ struct CommentatorOverlay: View {
             stadiumLevel = saved.stadiumLevel
             controller.setVolume(percent: saved.commentatorVolume ?? 100)
         }
-        controller.start(name: stream.name, url: media.url, initialOffset: saved?.offsetSeconds ?? 0)
+        controller.start(name: stream.name, url: media.url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: media.url) ?? saved?.offsetSeconds ?? 0)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1460,7 +1499,7 @@ struct CommentatorOverlay: View {
         }
         stadiumLevel = entry.stadiumLevel
         controller.setVolume(percent: entry.commentatorVolume ?? 100)
-        controller.start(name: entry.name, url: url, initialOffset: entry.offsetSeconds)
+        controller.start(name: entry.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? entry.offsetSeconds)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1473,6 +1512,7 @@ struct CommentatorOverlay: View {
             offset: controller.offsetSeconds, stadium: stadiumLevel,
             commentatorVolume: controller.volumePercent
         )
+        CommentatorMemory.rememberPair(picture: pictureKey, url: url, offset: controller.offsetSeconds)
         recents = CommentatorMemory.recents
     }
 
