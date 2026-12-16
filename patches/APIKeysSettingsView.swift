@@ -80,7 +80,7 @@ struct APIKeysSettingsView: View {
         APIKeyField(infoKey: "TMDBAccessToken", title: "TMDB Access Token", hint: "بيانات الأفلام والصور والمقاطع الدعائية"),
         APIKeyField(infoKey: "MDBListAPIKey", title: "MDBList API Key", hint: "تقييمات IMDb وRotten Tomatoes وTrakt وغيرها"),
         APIKeyField(infoKey: "TraktClientID", title: "Trakt Client ID", hint: "لربط حساب Trakt الرسمي"),
-        APIKeyField(infoKey: "TraktClientSecret", title: "Trakt Client Secret", hint: "لربط حساب Trakt الرسمي"),
+        APIKeyField(infoKey: "TraktClientSecret", title: "Trakt Client Secret", hint: "اختياري، التطبيقات الجديدة لا تحتاجه"),
         APIKeyField(infoKey: "SimklClientID", title: "Simkl Client ID", hint: "مزامنة Simkl"),
         APIKeyField(infoKey: "SimklClientSecret", title: "Simkl Client Secret", hint: "اختياري، لمزامنة Simkl"),
         APIKeyField(infoKey: "MDBListClientID", title: "MDBList Client ID", hint: "مزامنة MDBList وقائمة المشاهدة"),
@@ -618,14 +618,13 @@ struct APIKeysSettingsView: View {
 
     // MARK: - Trakt official connect
 
-    /// Both credentials are available: typed/saved in the fields above,
-    /// or injected at build time. TraktClient reads them dynamically
-    /// through JULLAPIKeys.resolved, so saving here takes effect
-    /// immediately — no app restart, and no keys baked into the build.
+    /// Trakt's current public-client flow needs only the Client ID:
+    /// new Trakt apps receive no Client Secret. The secret field stays
+    /// for older apps that have one, but it never gates connecting.
+    /// TraktClient reads values dynamically through JULLAPIKeys.resolved,
+    /// so saving here takes effect immediately.
     private var hasTraktCredentials: Bool {
-        let id = sanitized(traktClientID, for: "TraktClientID")
-        let secret = sanitized(traktClientSecret, for: "TraktClientSecret")
-        return (!id.isEmpty && !secret.isEmpty) || trakt.isConfigured
+        !sanitized(traktClientID, for: "TraktClientID").isEmpty || trakt.isConfigured
     }
 
     private var traktSection: some View {
@@ -693,7 +692,7 @@ struct APIKeysSettingsView: View {
                 .tracking(4)
                 .environment(\.layoutDirection, .leftToRight)
 
-            Text(verbatim: "trakt.tv/activate/\(code.userCode)")
+            Text(verbatim: "auth.trakt.tv/activate/\(code.userCode)")
                 .font(.body.monospaced())
                 .foregroundStyle(.secondary)
                 .environment(\.layoutDirection, .leftToRight)
@@ -799,7 +798,7 @@ struct APIKeysSettingsView: View {
         // from storage at request time.
         saveAll(showMessage: false)
         guard trakt.isConfigured else {
-            traktMessage = "احفظ Trakt Client ID وClient Secret أولاً في الحقلين بالأعلى."
+            traktMessage = "احفظ Trakt Client ID أولاً في الحقل بالأعلى."
             return
         }
         trakt.connect()
