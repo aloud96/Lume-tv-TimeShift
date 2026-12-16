@@ -601,7 +601,7 @@ jobs:
                 '                    if let error = trakt.connectionError {\n',
                 '                    Text("Sync the movies and episodes you watch to Trakt, and surface your Trakt watchlist on Home.")\n'
                 '                    if !trakt.isConfigured {\n'
-                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt، ثم أدخل Client ID وClient Secret في إعدادات «مفاتيح API»، وارجع هنا واضغط ربط الحساب ليأخذك إلى صفحة التفعيل في الموقع.")\n'
+                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt، ثم أدخل Client ID في إعدادات «مفاتيح API»، وارجع هنا واضغط ربط الحساب ليأخذك إلى صفحة التفعيل في الموقع.")\n'
                 '                            .foregroundStyle(.orange)\n'
                 '                        if let url = URL(string: "https://trakt.tv/oauth/applications") {\n'
                 '                            Button {\n'
@@ -630,7 +630,7 @@ jobs:
                 '\n'
                 '                if !trakt.isConfigured {\n'
                 '                    VStack(alignment: .leading, spacing: 8) {\n'
-                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt من جوالك أو كمبيوترك، ثم أدخل Client ID وClient Secret في إعدادات «مفاتيح API»، وارجع هنا لربط الحساب برمز التفعيل.")\n'
+                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt من جوالك أو كمبيوترك، ثم أدخل Client ID في إعدادات «مفاتيح API»، وارجع هنا لربط الحساب برمز التفعيل.")\n'
                 '                        Text(verbatim: "trakt.tv/oauth/applications")\n'
                 '                            .font(.system(size: 24, weight: .semibold))\n'
                 '                    }\n'
@@ -687,6 +687,147 @@ jobs:
                 '\n'
                 '        private func issueScroll(to target: CGPoint) {\n')
           PYEOF_TRAKT_MINI
+
+
+      # Trakt الحالي: التطبيقات الجديدة بلا Client Secret (PKCE للويب،
+      # وجهاز الربط عميل عام)، فالبوابة كانت تعطّل زر الربط رغم حفظ
+      # Client ID. يكفي Client ID وحده، والسر يُرسل فقط إن وُجد لتطبيقات
+      # قديمة. وكل OAuth على auth.trakt.tv حسب وثائق Trakt الحالية.
+      - name: Trakt connect without client secret
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_TRAKT_PKCE'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'TRAKT PKCE PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('trakt pkce patched', rel)
+
+          client = 'Lume/Services/Network/Trakt/TraktClient.swift'
+          patch(client,
+                '    private let baseURL = "https://api.trakt.tv"\n',
+                '    private let baseURL = "https://api.trakt.tv"\n'
+                '    /// OAuth routes live on the auth host, not the API host.\n'
+                '    private let authBaseURL = "https://auth.trakt.tv"\n')
+          patch(client,
+                '        URL(string: "https://trakt.tv/activate/\\(userCode)")\n',
+                '        URL(string: "https://auth.trakt.tv/activate/\\(userCode)")\n')
+          patch(client,
+                '    /// Whether usable credentials are present. When false the whole integration\n'
+                '    /// is hidden rather than surfacing errors.\n'
+                '    var isConfigured: Bool {\n'
+                '        guard let clientID, !clientID.isEmpty, !clientID.hasPrefix("$("),\n'
+                '              let clientSecret, !clientSecret.isEmpty, !clientSecret.hasPrefix("$(")\n'
+                '        else { return false }\n'
+                '        return true\n'
+                '    }\n',
+                '    /// Whether usable credentials are present. Trakt public clients\n'
+                '    /// need only a Client ID: new Trakt apps receive no Client\n'
+                '    /// Secret, so requiring one disabled connecting entirely.\n'
+                '    var isConfigured: Bool {\n'
+                '        guard let clientID, !clientID.isEmpty, !clientID.hasPrefix("$(")\n'
+                '        else { return false }\n'
+                '        return true\n'
+                '    }\n'
+                '\n'
+                '    /// The legacy secret, sent only when an older Trakt app has one.\n'
+                '    private var usableClientSecret: String? {\n'
+                '        guard let clientSecret, !clientSecret.isEmpty,\n'
+                '              !clientSecret.hasPrefix("$(") else { return nil }\n'
+                '        return clientSecret\n'
+                '    }\n')
+          patch(client,
+                '        return try await post("/oauth/device/code", body: body, authorized: false)\n',
+                '        return try await post("/oauth/device/code", body: body, authorized: false, auth: true)\n')
+          patch(client,
+                '        guard let clientID, let clientSecret, isConfigured else { throw TraktError.notConfigured }\n'
+                '        let body = [\n'
+                '            "code": deviceCode,\n'
+                '            "client_id": clientID,\n'
+                '            "client_secret": clientSecret\n'
+                '        ]\n',
+                '        guard let clientID, isConfigured else { throw TraktError.notConfigured }\n'
+                '        var body = [\n'
+                '            "code": deviceCode,\n'
+                '            "client_id": clientID\n'
+                '        ]\n'
+                '        if let usableClientSecret { body["client_secret"] = usableClientSecret }\n')
+          patch(client,
+                '            return try await post("/oauth/device/token", body: body, authorized: false)\n',
+                '            return try await post("/oauth/device/token", body: body, authorized: false, auth: true)\n')
+          patch(client,
+                '        guard let clientID, let clientSecret, isConfigured else { throw TraktError.notConfigured }\n'
+                '        let body = [\n'
+                '            "refresh_token": refreshToken,\n'
+                '            "client_id": clientID,\n'
+                '            "client_secret": clientSecret,\n'
+                '            "redirect_uri": "lume://oauth",\n'
+                '            "grant_type": "refresh_token"\n'
+                '        ]\n'
+                '        return try await post("/oauth/token", body: body, authorized: false)\n',
+                '        guard let clientID, isConfigured else { throw TraktError.notConfigured }\n'
+                '        var body = [\n'
+                '            "refresh_token": refreshToken,\n'
+                '            "client_id": clientID,\n'
+                '            "redirect_uri": "lume://oauth",\n'
+                '            "grant_type": "refresh_token"\n'
+                '        ]\n'
+                '        if let usableClientSecret { body["client_secret"] = usableClientSecret }\n'
+                '        return try await post("/oauth/token", body: body, authorized: false, auth: true)\n')
+          patch(client,
+                '        guard let clientID, let clientSecret, isConfigured else { throw TraktError.notConfigured }\n'
+                '        let body = [\n'
+                '            "token": accessToken,\n'
+                '            "client_id": clientID,\n'
+                '            "client_secret": clientSecret\n'
+                '        ]\n'
+                '        let _: EmptyResponse = try await post("/oauth/revoke", body: body, authorized: false)\n',
+                '        guard let clientID, isConfigured else { throw TraktError.notConfigured }\n'
+                '        var body = [\n'
+                '            "token": accessToken,\n'
+                '            "client_id": clientID\n'
+                '        ]\n'
+                '        if let usableClientSecret { body["client_secret"] = usableClientSecret }\n'
+                '        let _: EmptyResponse = try await post("/oauth/revoke", body: body, authorized: false, auth: true)\n')
+          patch(client,
+                '    private func post<T: Decodable>(\n'
+                '        _ path: String,\n'
+                '        body: some Encodable,\n'
+                '        authorized: Bool = true,\n'
+                '        accessToken: String? = nil\n'
+                '    ) async throws -> T {\n'
+                '        var request = try makeRequest(path: path, method: "POST", accessToken: authorized ? accessToken : nil)\n',
+                '    private func post<T: Decodable>(\n'
+                '        _ path: String,\n'
+                '        body: some Encodable,\n'
+                '        authorized: Bool = true,\n'
+                '        accessToken: String? = nil,\n'
+                '        auth: Bool = false\n'
+                '    ) async throws -> T {\n'
+                '        var request = try makeRequest(path: path, method: "POST", accessToken: authorized ? accessToken : nil, auth: auth)\n')
+          patch(client,
+                '    private func makeRequest(\n'
+                '        path: String,\n'
+                '        method: String,\n'
+                '        query: [URLQueryItem] = [],\n'
+                '        accessToken: String?\n'
+                '    ) throws -> URLRequest {\n'
+                '        guard let clientID, var components = URLComponents(string: baseURL + path) else {\n',
+                '    private func makeRequest(\n'
+                '        path: String,\n'
+                '        method: String,\n'
+                '        query: [URLQueryItem] = [],\n'
+                '        accessToken: String?,\n'
+                '        auth: Bool = false\n'
+                '    ) throws -> URLRequest {\n'
+                '        guard let clientID, var components = URLComponents(string: (auth ? authBaseURL : baseURL) + path) else {\n')
+          print('Trakt without client secret applied')
+          PYEOF_TRAKT_PKCE
 
       # منتقي مصادر الأفلام والمسلسلات بروح AIOStreams دون تورنت أو خادم:
       # تجميع نسخ اشتراكه أصلاً في Lume، ونضيف شرائح تصفية وفرزاً وشارات
@@ -915,6 +1056,192 @@ jobs:
                   print(f, "replaced", n)
           print("JULL Pro replacements:", count)
           PYEOF
+
+      # هوية JULL كاملة: حذف كل توقيع Lume ظاهر (روابط/بريد/Discord/تقييم)
+      # مع إبقاء إشارة AGPL صغيرة في شكر وتقدير فقط، ونقر قناة الدليل
+      # المصغّر يشغّلها فوراً دون أن تحجب إيماءة السحب النقر.
+      - name: JULL identity everywhere and mini guide channel tap
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_JULL_ID'
+          import pathlib, re
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'JULL-ID PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new)); print('jull-id patched', rel)
+
+          def sub(rel, pattern, new, flags=0):
+              p = pathlib.Path(rel); s = p.read_text()
+              s2, n = re.subn(pattern, new, s, count=1, flags=flags)
+              if n != 1:
+                  raise SystemExit(f'JULL-ID SUB FAILED {rel}: {pattern[:70]!r}')
+              p.write_text(s2); print('jull-id subbed', rel)
+
+          support = 'Lume/Views/Settings/SettingsView+Support.swift'
+          # iOS: حذف روابط الموقع والبريد وDiscord والتقييم، يبقى التشخيص
+          sub(support, r'                if let url = SupportInfo\.websiteURL \{.*?                NavigationLink \{\n                    DebugSettingsView\(\)',
+              '                NavigationLink {\n                    DebugSettingsView()', re.S)
+          # حول: شعار J واسم JULL
+          patch(support,
+              '                    Image(systemName: "play.tv.fill")\n'
+              '                        .font(.title2)\n'
+              '                        .foregroundStyle(.tint)\n'
+              '                        .frame(width: 28, height: 28)\n'
+              '                        .background(.tint.opacity(0.1), in: .rect(cornerRadius: 6))\n',
+              '                    Text(verbatim: "J")\n'
+              '                        .font(.title2.bold())\n'
+              '                        .foregroundStyle(.black)\n'
+              '                        .frame(width: 28, height: 28)\n'
+              '                        .background(.white, in: .rect(cornerRadius: 6))\n')
+          patch(support, '                        Text("Lume")\n', '                        Text(verbatim: "JULL")\n')
+          # tvOS: قسم الدعم بلا Discord/موقع/بريد
+          sub(support, r'        var tvSupportSection: some View \{.*?\n        \}\n\n        /// A scannable QR code',
+              '        var tvSupportSection: some View {\n'
+              '            VStack(alignment: .leading, spacing: 16) {\n'
+              '                TVSettingsSectionLabel("JULL")\n'
+              '            }\n'
+              '        }\n\n'
+              '        /// A scannable QR code', re.S)
+
+          tv = 'Lume/Views/Settings/SettingsView+TVComponents.swift'
+          patch(tv,
+              '                        Image(systemName: "play.tv.fill")\n'
+              '                            .font(.system(size: 28))\n'
+              '                            .foregroundStyle(.tint)\n'
+              '                            .frame(width: 60, height: 60)\n'
+              '                            .background(.tint.opacity(0.12), in: .rect(cornerRadius: 14, style: .continuous))\n',
+              '                        Text(verbatim: "J")\n'
+              '                            .font(.system(size: 32, weight: .bold))\n'
+              '                            .foregroundStyle(.black)\n'
+              '                            .frame(width: 60, height: 60)\n'
+              '                            .background(.white, in: .rect(cornerRadius: 14, style: .continuous))\n')
+          patch(tv, '                            Text("Lume")\n', '                            Text(verbatim: "JULL")\n')
+          patch(tv,
+              '                Text("Lume is free, open-source software, licensed under the GNU Affero General Public License v3.")\n',
+              '                Text(verbatim: "JULL مبني على مشروع Lume مفتوح المصدر، ومرخّص بموجب GNU AGPL v3.")\n')
+
+          credits = 'Lume/Views/Settings/CreditsView.swift'
+          patch(credits, '                Text("Lume")\n', '                Text(verbatim: "المصدر المفتوح")\n')
+          patch(credits,
+              '                Text("Lume is free, open-source software, licensed under the GNU Affero General Public License v3.")\n',
+              '                Text(verbatim: "JULL مبني على مشروع Lume مفتوح المصدر، ومرخّص بموجب GNU AGPL v3.")\n')
+          patch(credits,
+              '                Text("Lume\'s playback engines build on these open-source projects. Each remains under its own license.")\n',
+              '                Text(verbatim: "محركات تشغيل JULL مبنية على هذه المشاريع مفتوحة المصدر، وكلٌّ منها بترخيصه.")\n')
+
+          # التشخيص: بلا بريد مطوّر Lume ظاهراً أو وجهةً
+          debug = 'Lume/Views/Settings/DebugSettingsView.swift'
+          sub(debug, r'                    Button \{\n                        Task \{ await prepareThenEmail\(\) \}\n                    \} label: \{\n                        actionLabel\("Email Report to Developer", systemImage: "envelope"\)\n                    \}\n                    \.disabled\(isPreparing\)\n\n', '')
+          sub(debug, r'                    if let url = SupportInfo\.emailURL \{.*?\n                    \}\n', '', re.S)
+          patch(debug,
+              '                    Text("Prepare the report, then share it or attach it to an email to \\(SupportInfo.email).")\n',
+              '                    Text(verbatim: "جهّز التقرير ثم شاركه من جهازك.")\n')
+          patch(debug,
+              '                    Text("Reports go to \\(SupportInfo.email).")\n',
+              '                    Text(verbatim: "يبقى التقرير على جهازك حتى تشاركه بنفسك.")\n')
+          patch(debug, '        let subject = "Lume Diagnostics — \\(appVersion)"\n',
+              '        let subject = "JULL Diagnostics — \\(appVersion)"\n')
+          patch(debug, '                    subject: String(localized: "Lume Diagnostics — \\(SupportInfo.appVersion)"),\n',
+              '                    subject: "JULL Diagnostics — \\(SupportInfo.appVersion)",\n')
+
+          tvdiag = 'Lume/Views/Settings/TVDiagnosticsView.swift'
+          patch(tvdiag,
+              '                        Text("Scan the code with your phone to email a diagnostic summary to \\(SupportInfo.email). Add a sentence about what went wrong before you send it.")\n',
+              '                        Text(verbatim: "ملخص التشخيص على هذا الجهاز، يبقى عندك ولا يغادره.")\n')
+          patch(tvdiag, '                    HStack(alignment: .top, spacing: 48) {\n                        qrCode\n                        summaryText\n                    }\n',
+              '                    summaryText\n')
+          patch(tvdiag, '                Text("Something not working? Send a diagnostic summary to the developer.")\n',
+              '                Text(verbatim: "ملخص تشخيص محلي على هذا الجهاز.")\n')
+
+          # روابط Lume الأخرى الظاهرة: خصوصية ودليل مسجّل
+          paywall = 'Lume/Views/Premium/PaywallView.swift'
+          sub(paywall, r'                    Button\("Privacy Policy"\) \{ openURL\(Self\.privacyURL\) \}\n', '')
+          rec = 'Lume/Views/Settings/RecordingServerSettingsView.swift'
+          sub(rec, r'            if let url = SupportInfo\.recorderGuideURL \{.*?\n            \}\n', '', re.S)
+          tvrec = 'Lume/Views/Settings/TVRecordingServerSettingsView.swift'
+          sub(tvrec, r'                    QRCodeView\(string: SupportInfo\.recorderGuide\).*?\n                        Text\("Scan the code with your phone or visit \\\(SupportInfo\.recorderGuideDisplay\)\."\)\n                            \.foregroundStyle\(\.secondary\)\n', '', re.S)
+
+          # --- الدليل المصغّر: نقر أي قناة يشغّلها فوراً ---
+          grid = 'Lume/Views/Player/PlayerCompanionGuideGrid.swift'
+          patch(grid,
+              '        let metrics: EPGMetrics\n'
+              '        let onSelectProgramme: ((PlayerCompanionGuideChannel, EPGProgramCell) -> Void)?\n',
+              '        let metrics: EPGMetrics\n'
+              '        let onSelectProgramme: ((PlayerCompanionGuideChannel, EPGProgramCell) -> Void)?\n'
+              '        var onSelectChannel: ((PlayerCompanionGuideChannel) -> Void)?\n')
+          # النقر المكاني على العمود نفسه: السحب بحد 8 نقاط لا يفعّله،
+          # والنقر الخفيف لا يفعّل السحب، فلا يحجب أحدهما الآخر.
+          patch(grid,
+              '                                requestColumnScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
+              '                            }\n'
+              '                    )\n',
+              '                                requestColumnScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
+              '                            }\n'
+              '                    )\n'
+              '                    .onTapGesture { location in\n'
+              '                        selectChannel(at: location)\n'
+              '                    }\n')
+          patch(grid,
+              '        private func issueScroll(to target: CGPoint) {\n',
+              '        /// نقر خلية قناة في العمود المجمّد يشغّلها فوراً، فوق الحالية\n'
+              '        /// وتحتها؛ الموضع يُحوَّل بإزاحة المرآة إلى صف الشبكة.\n'
+              '        private func selectChannel(at location: CGPoint) {\n'
+              '            let y = location.y + sync.mirror.y\n'
+              '            let index = metrics.rowIndex(atY: y, .down)\n'
+              '            guard model.rows.indices.contains(index),\n'
+              '                  y - metrics.rowOriginY(index) <= metrics.rowHeight else { return }\n'
+              '            onSelectChannel?(model.rows[index].channel)\n'
+              '        }\n'
+              '\n'
+              '        private func issueScroll(to target: CGPoint) {\n')
+          pane = 'Lume/Views/Player/PlayerCompanionGuidePane.swift'
+          patch(pane,
+              '                        PlayerCompanionGuideGrid(model: model, metrics: metrics, onSelectProgramme: selectProgramme)\n',
+              '                        PlayerCompanionGuideGrid(model: model, metrics: metrics, onSelectProgramme: selectProgramme, onSelectChannel: selectChannel)\n')
+          patch(pane,
+              '        /// The channel live, keeping the list the player zaps through.\n',
+              '        /// نقر قناة في عمود الدليل المصغّر: تشغيلها مباشرة.\n'
+              '        private func selectChannel(_ channel: PlayerCompanionGuideChannel) {\n'
+              '            guard !(media.isLive && media.contentRef == .live(channel.id)),\n'
+              '                  let stream = PlayerContentLookup.liveStream(channel.id, in: modelContext) else { return }\n'
+              '            watchLive(stream)\n'
+              '        }\n'
+              '\n'
+              '        /// The channel live, keeping the list the player zaps through.\n')
+
+          # --- مسح عام: أي Lume ظاهرة في نصوص Swift وملفات الترجمة ---
+          # تُستثنى ملفات الشكر/المصدر حيث تبقى إشارة AGPL وروابط المصدر،
+          # والمعرّفات الداخلية (LumeEngine وأخواتها) لا يمسّها حد الكلمة.
+          skip = {'CreditsView.swift', 'SettingsView+TVComponents.swift',
+                  'SupportInfo.swift', 'CreditsInfo.swift'}
+          changed = 0
+          for f in pathlib.Path('Lume').rglob('*.swift'):
+              if f.name in skip:
+                  continue
+              s = f.read_text()
+              def repl(m):
+                  text = m.group(0)
+                  if 'github.com/bilipp/Lume' in text or 'getlume' in text:
+                      return text
+                  return re.sub(r"Lume(?!(Engine|Recorder|Cloud))", 'JULL', text)
+              s2 = re.sub(r'"(?:[^"\\]|\\.)*"', repl, s)
+              if s2 != s:
+                  f.write_text(s2); changed += 1
+          print('swift files rebranded:', changed)
+          for f in pathlib.Path('Lume').rglob('*.xcstrings'):
+              s = f.read_text()
+              s2 = re.sub(r'Lume(?!(Engine|Recorder|Cloud))', 'JULL', s)
+              s2 = s2.replace('github.com/bilipp/JULL', 'github.com/bilipp/Lume')
+              if s2 != s:
+                  f.write_text(s2); print('xcstrings rebranded:', f)
+          # إشارة AGPL الوحيدة الباقية تُستعاد صريحة بعد المسح
+          for rel in [credits, tv]:
+              p = pathlib.Path(rel); s = p.read_text()
+              assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
+          print('JULL identity + mini guide tap applied')
+          PYEOF_JULL_ID
 
       # مصادر نقل المباراة في مركز الرياضة: تفضيل beIN والعربية والجودة عند
       # الترتيب، حد أعلى للنتائج، وقنوات رياضية مرشحة عند غياب مطابقة EPG
