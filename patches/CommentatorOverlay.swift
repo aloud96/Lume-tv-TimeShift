@@ -550,8 +550,9 @@ struct CommentatorOverlay: View {
                 .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.45), radius: 36, y: 18)
-        .focusSection()
         #if os(tvOS)
+            // focusSection خاصة بـ tvOS/macOS؛ بلا حارس يفشل تجميع iOS.
+            .focusSection()
             .onExitCommand { showPanel = false }
         #endif
         .onAppear { closeFocused = true }
