@@ -108,6 +108,16 @@ struct APIKeysSettingsView: View {
     @State private var autosaveTasks: [String: Task<Void, Never>] = [:]
 
     @State private var savedMessage = false
+    @State private var showAdvancedKeys = false
+
+    /// Shown by default; everything else folds into the advanced section.
+    private static var primaryFields: [APIKeyField] {
+        fields.filter { ["TMDBAccessToken", "MDBListAPIKey", "TraktClientID", "OpenSubtitlesAPIKey"].contains($0.infoKey) }
+    }
+
+    private static var advancedFields: [APIKeyField] {
+        fields.filter { !primaryFields.map(\.infoKey).contains($0.infoKey) }
+    }
     @State private var pasteMessage: String?
     @State private var tmdbStatus: APIKeyTestStatus = .idle
     @State private var mdblistStatus: APIKeyTestStatus = .idle
@@ -184,8 +194,30 @@ struct APIKeysSettingsView: View {
                     .foregroundStyle(.secondary)
             #endif
 
-            ForEach(Self.fields) { field in
+            ForEach(Self.primaryFields) { field in
                 fieldRow(field)
+            }
+
+            // Advanced optional keys stay folded away by default so the
+            // screen shows only what most people need. Saved values are
+            // untouched — folding only hides the fields.
+            Button {
+                withAnimation { showAdvancedKeys.toggle() }
+            } label: {
+                HStack {
+                    Text(verbatim: "مفاتيح متقدمة اختيارية")
+                        .font(.headline)
+                    Spacer()
+                    Image(systemName: showAdvancedKeys ? "chevron.up" : "chevron.down")
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .jullRowButtonStyle()
+
+            if showAdvancedKeys {
+                ForEach(Self.advancedFields) { field in
+                    fieldRow(field)
+                }
             }
 
             if let pasteMessage {
