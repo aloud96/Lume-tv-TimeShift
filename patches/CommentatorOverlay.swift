@@ -669,7 +669,7 @@ struct CommentatorOverlay: View {
                         .background(Color.black.opacity(0.65), in: Capsule())
                         .overlay { Capsule().strokeBorder(Color.white.opacity(0.18), lineWidth: 1) }
                     }
-                    .padding(36)
+                    .padding(44)
                     .opacity(controller.showVideo || showPanel ? 1 : 0)
                     .allowsHitTesting(false)
                 }
@@ -737,7 +737,7 @@ struct CommentatorOverlay: View {
 
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 26) {
+                    VStack(alignment: .leading, spacing: 34) {
                         if controller.isActive {
                             activeSection
                         }
@@ -1022,7 +1022,7 @@ struct CommentatorOverlay: View {
 
     private var recentsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("معلّقون أخيرون — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
+            Label("أخيراً — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
                 .font(.title3).bold()
                 .lineLimit(1)
             // صفوف عمودية بعرض كامل: النزول بالريموت يمر عليها واحداً واحداً
@@ -1087,10 +1087,45 @@ struct CommentatorOverlay: View {
         }
     }
 
+
+    /// صف قناة بهوية JULL: شعار، اسم كامل بسطرين عند الحاجة، وحالة
+    /// (مفضلة/يعمل الآن)، بمساحة واسعة وتركيز أبيض هادئ.
+    private func channelRow(_ stream: LiveStream) -> some View {
+        HStack(spacing: 20) {
+            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 120) { phase in
+                switch phase {
+                case let .success(image):
+                    image.resizable().aspectRatio(contentMode: .fit)
+                default:
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.title2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 88, height: 56)
+            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(stream.name).font(.title3.weight(.semibold)).lineLimit(2)
+                if controller.channelName == stream.name {
+                    Text(controller.statusText.isEmpty ? "المعلّق الحالي" : controller.statusText)
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer()
+            if stream.isFavorite {
+                Image(systemName: "heart.fill").foregroundStyle(.red)
+            }
+            if controller.channelName == stream.name {
+                Image(systemName: "waveform").foregroundStyle(.green)
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+    }
+
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Text("اختيار قناة المعلّق")
+                Text("بحث في قنواتي")
                     .font(.title3).bold()
                     .lineLimit(1)
                 Spacer()
@@ -1127,18 +1162,7 @@ struct CommentatorOverlay: View {
                         Button {
                             pick(stream)
                         } label: {
-                            HStack(spacing: 16) {
-                                if stream.isFavorite {
-                                    Image(systemName: "heart.fill")
-                                        .foregroundStyle(.red)
-                                }
-                                Text(stream.name)
-                                    .font(.title3)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 14)
+                            channelRow(stream)
                         }
                         .buttonStyle(CommentatorFocusButtonStyle())
                         .focused($panelFocus, equals: index == 0 ? .firstChannel : nil)
@@ -1167,7 +1191,7 @@ struct CommentatorOverlay: View {
     private var browseSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Label("تصفح المجلدات", systemImage: "folder.fill")
+                Label("مجلداتي", systemImage: "folder.fill")
                     .font(.title3).bold().lineLimit(1)
                 Spacer()
                 Button(showBrowse ? "إخفاء المجلدات" : "فتح المجلدات") {
@@ -1191,14 +1215,7 @@ struct CommentatorOverlay: View {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(categoryChannels.enumerated()), id: \.element.id) { index, stream in
                             Button { pick(stream) } label: {
-                                HStack(spacing: 16) {
-                                    if stream.isFavorite {
-                                        Image(systemName: "heart.fill").foregroundStyle(.red)
-                                    }
-                                    Text(stream.name).font(.title3).lineLimit(1)
-                                    Spacer()
-                                }
-                                .padding(.horizontal, 18).padding(.vertical, 14)
+                                channelRow(stream)
                             }
                             .buttonStyle(CommentatorFocusButtonStyle())
                             .onAppear {
