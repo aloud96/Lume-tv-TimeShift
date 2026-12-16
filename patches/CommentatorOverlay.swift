@@ -1189,6 +1189,22 @@ struct CommentatorOverlay: View {
                 .lineLimit(1...4)
 
             HStack(spacing: 14) {
+                #if os(iOS)
+                    Button("لصق من الحافظة") {
+                        if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
+                            newSourceText = pasted
+                            addExternalSources()
+                        } else {
+                            importMessage = "الحافظة فارغة: انسخ رابط FoX أو نص cfg أولاً."
+                        }
+                    }
+                    .font(.headline)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                #endif
                 Button(editingSourceID == nil ? "إضافة المصدر" : "حفظ التعديل") {
                     addExternalSources()
                 }
@@ -1249,6 +1265,11 @@ struct CommentatorOverlay: View {
                 : "هذا المصدر موجود أصلاً."
         }
         ExternalAudioStore.sources = externalSources
+        // اختبار فوري بعد الاستيراد حتى يعرف عبدالرحمن أن المصدر
+        // شغال قبل المباراة، لا أثناءها.
+        for source in externalSources.suffix(3) {
+            testSource(source)
+        }
         editingSourceID = nil
         newSourceName = ""
         newSourceText = ""
