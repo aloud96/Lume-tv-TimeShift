@@ -21,6 +21,7 @@
 //
 
 import Foundation
+import SwiftData
 import SwiftUI
 #if os(iOS)
     import UIKit
@@ -115,6 +116,7 @@ struct APIKeysSettingsView: View {
     @State private var traktMessage: String?
     @State private var autoOpenedTraktCode: String?
     @Environment(\.openURL) private var openURL
+    @Query private var playlists: [Playlist]
 
     init() {
         // Loaded exactly once, when the screen's state is first created.
@@ -238,7 +240,44 @@ struct APIKeysSettingsView: View {
             Divider()
 
             traktSection
+
+            Divider()
+
+            transferSection
         }
+    }
+
+    /// Phone -> Apple TV transfer of API keys and subscriptions, encrypted
+    /// on the local network (see JULLTransfer.swift). No server involved.
+    @ViewBuilder
+    private var transferSection: some View {
+        #if os(tvOS)
+            JULLTransferReceiverView()
+        #elseif os(iOS)
+            JULLTransferSenderView(payload: transferPayload)
+        #endif
+    }
+
+    private var transferPayload: JULLTransferPayload {
+        var keys: [String: String] = [:]
+        for field in Self.fields {
+            let current = value(for: field).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !current.isEmpty { keys[field.infoKey] = current }
+        }
+        return JULLTransferPayload(
+            apiKeys: keys,
+            playlists: playlists.map {
+                JULLTransferPayload.PlaylistData(
+                    name: $0.name,
+                    serverURL: $0.serverURL,
+                    username: $0.username,
+                    password: $0.password,
+                    sourceTypeRaw: $0.sourceTypeRaw,
+                    epgURL: $0.epgURL,
+                    macAddress: $0.macAddress
+                )
+            }
+        )
     }
 
     // MARK: - Field rows
