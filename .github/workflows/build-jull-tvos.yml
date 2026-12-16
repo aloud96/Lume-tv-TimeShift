@@ -1532,8 +1532,10 @@ jobs:
                 "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n",
                 "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n"
                 "        self.channelNumber = row.stream.num\n")
+          # خطوة إصلاحات EPG سبقت هذه الخطوة وحوّلت الاسم إلى VStack
+          # فيه displayName وشارة الجودة، فالمرساة على بنيتها الجديدة.
           patch(cell,
-                "            logo\n            Text(name)\n",
+                "            logo\n            VStack(alignment: .leading, spacing: 3) {\n",
                 "            logo\n"
                 "            if channelNumber > 0 {\n"
                 "                Text(verbatim: \"\\(channelNumber)\")\n"
@@ -1543,7 +1545,7 @@ jobs:
                 "                    .padding(.vertical, 2)\n"
                 "                    .background(.primary.opacity(0.08), in: Capsule())\n"
                 "            }\n"
-                "            Text(name)\n")
+                "            VStack(alignment: .leading, spacing: 3) {\n")
           print("channel numbers applied")
           PYEOF
 
