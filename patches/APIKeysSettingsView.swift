@@ -112,7 +112,7 @@ struct APIKeysSettingsView: View {
 
     /// Shown by default; everything else folds into the advanced section.
     private static var primaryFields: [APIKeyField] {
-        fields.filter { ["TMDBAccessToken", "MDBListAPIKey", "TraktClientID", "OpenSubtitlesAPIKey"].contains($0.infoKey) }
+        fields.filter { ["TMDBAccessToken", "MDBListAPIKey", "OpenSubtitlesAPIKey"].contains($0.infoKey) }
     }
 
     private static var advancedFields: [APIKeyField] {
@@ -841,6 +841,9 @@ struct APIKeysSettingsView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: "غير مربوط")
                 .foregroundStyle(.secondary)
+            Text(verbatim: "الربط الذكي يحتاج معرف تطبيق JULL مرة واحدة: أضفه في GitHub كسرّ TRAKT_CLIENT_ID فيُضمَّن في البناءات القادمة ويعمل الربط بضغطة، أو الصقه يدوياً في «مفاتيح متقدمة اختيارية» بالأعلى.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             #if os(tvOS)
                 Text(verbatim: "trakt.tv/oauth/applications")
                     .font(.body.monospaced())
@@ -869,7 +872,7 @@ struct APIKeysSettingsView: View {
         // from storage at request time.
         saveAll(showMessage: false)
         guard trakt.isConfigured else {
-            traktMessage = "احفظ Trakt Client ID أولاً في الحقل بالأعلى."
+            traktMessage = "لا معرف تطبيق بعد: أضف TRAKT_CLIENT_ID في GitHub مرة واحدة، أو الصقه في المفاتيح المتقدمة."
             return
         }
         trakt.connect()
