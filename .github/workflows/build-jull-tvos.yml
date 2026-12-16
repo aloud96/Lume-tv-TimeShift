@@ -1161,7 +1161,10 @@ jobs:
           rec = 'Lume/Views/Settings/RecordingServerSettingsView.swift'
           sub(rec, r'            if let url = SupportInfo\.recorderGuideURL \{.*?\n            \}\n', '', re.S)
           tvrec = 'Lume/Views/Settings/TVRecordingServerSettingsView.swift'
-          sub(tvrec, r'                    QRCodeView\(string: SupportInfo\.recorderGuide\).*?\n                        Text\("Scan the code with your phone or visit \\\(SupportInfo\.recorderGuideDisplay\)\."\)\n                            \.foregroundStyle\(\.secondary\)\n', '', re.S)
+          patch(tvrec, '                    QRCodeView(string: SupportInfo.recorderGuide)\n',
+              '                    QRCodeView(string: "JULL")\n')
+          patch(tvrec, '                        Text("Scan the code with your phone or visit \\(SupportInfo.recorderGuideDisplay).")\n',
+              '                        Text(verbatim: "دليل الإعداد على هذا الجهاز.")\n')
 
           # --- الدليل المصغّر: نقر أي قناة يشغّلها فوراً ---
           grid = 'Lume/Views/Player/PlayerCompanionGuideGrid.swift'
@@ -1394,6 +1397,154 @@ jobs:
               "        static let trimTarget = 400 * 1024 * 1024\n"
               "    #endif\n")
           print("player overlay lightening applied")
+          PYEOF
+
+      - name: Phone to Apple TV encrypted data transfer
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLTransfer.swift ]; then
+            echo "ERROR: patches/JULLTransfer.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLTransfer.swift Lume/Views/Settings/JULLTransfer.swift
+          echo "JULLTransfer copied"
+          python3 - <<'PYEOF'
+          import pathlib
+
+          root = pathlib.Path(".")
+
+          def patch(rel, old, new):
+              p = root / rel
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"PATCH FAILED {rel}: expected 1 occurrence, found {n} for: {old[:80]!r}")
+              p.write_text(s.replace(old, new))
+              print("patched", rel, ":", old.strip()[:60])
+
+          # Bonjour service for the local-network transfer listener/browser.
+          patch("Lume/Info.plist",
+                "\t\t<string>_hue._tcp</string>\n",
+                "\t\t<string>_hue._tcp</string>\n\t\t<string>_jull-transfer._tcp</string>\n")
+          # Camera is used only to scan the Apple TV transfer QR code.
+          patch("Lume/Info.plist",
+                "\t<key>TMDBAccessToken</key>\n",
+                "\t<key>NSCameraUsageDescription</key>\n"
+                "\t<string>JULL uses the camera only to scan the transfer code shown on your Apple TV.</string>\n"
+                "\t<key>TMDBAccessToken</key>\n")
+          print("transfer permissions applied")
+          PYEOF
+
+      - name: JULL native theme settings
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLTheme.swift ]; then
+            echo "ERROR: patches/JULLTheme.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLTheme.swift Lume/Views/Settings/JULLTheme.swift
+          echo "JULLTheme copied"
+          python3 - <<'PYEOF'
+          import pathlib
+
+          root = pathlib.Path(".")
+
+          def patch(rel, old, new):
+              p = root / rel
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"PATCH FAILED {rel}: expected 1 occurrence, found {n} for: {old[:80]!r}")
+              p.write_text(s.replace(old, new))
+              print("patched", rel, ":", old.strip()[:60])
+
+          # Apply the chosen accent at the scene root; neutral keeps system tint.
+          patch("Lume/LumeApp.swift",
+                "    @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.defaultValue.rawValue\n",
+                "    @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.defaultValue.rawValue\n"
+                "    @AppStorage(JULLAccentTheme.storageKey) private var accentRaw = JULLAccentTheme.neutral.rawValue\n")
+          patch("Lume/LumeApp.swift",
+                "                .appAppearance(AppAppearance.resolve(appearanceRaw))\n",
+                "                .appAppearance(AppAppearance.resolve(appearanceRaw))\n"
+                "                .tint(JULLAccentTheme.resolve(accentRaw).color)\n")
+
+          # Dim watched artwork (toggleable, on by default) under the checkmark.
+          patch("Lume/Views/Components/Cards/WatchedBadge.swift",
+                "    func watchedBadge(_ isWatched: Bool) -> some View {\n"
+                "        overlay(alignment: .topTrailing) {\n",
+                "    func watchedBadge(_ isWatched: Bool) -> some View {\n"
+                "        modifier(JULLDimWatchedModifier(isWatched: isWatched))\n"
+                "        .overlay(alignment: .topTrailing) {\n")
+          badge = root / "Lume/Views/Components/Cards/WatchedBadge.swift"
+          badge.write_text(badge.read_text() + """
+
+          /// Dims watched artwork so unwatched titles stand out (AIOStreams-style),
+          /// controlled by the theme settings toggle.
+          private struct JULLDimWatchedModifier: ViewModifier {
+              let isWatched: Bool
+              @AppStorage(JULLAccentTheme.dimWatchedKey) private var dimWatched = true
+
+              func body(content: Content) -> some View {
+                  content
+                      .saturation(isWatched && dimWatched ? 0.35 : 1)
+                      .opacity(isWatched && dimWatched ? 0.62 : 1)
+              }
+          }
+          """)
+          print("dim watched modifier appended")
+
+          # Theme controls: iOS Appearance page and tvOS Home pane.
+          patch("Lume/Views/Settings/SettingsPages.swift",
+                "                } footer: {\n"
+                "                    Text(\"Follow the device appearance, or keep JULL always in Dark or Light Mode.\")\n"
+                "                }\n",
+                "                } footer: {\n"
+                "                    Text(\"Follow the device appearance, or keep JULL always in Dark or Light Mode.\")\n"
+                "                }\n"
+                "                Section {\n"
+                "                    JULLThemeSettingsSection()\n"
+                "                }\n")
+          patch("Lume/Views/Settings/SettingsView+TVHome.swift",
+                "                TVTopShelfSettingsSection()\n",
+                "                TVSettingsSectionLabel(\"Theme\")\n"
+                "                    .padding(.top, 24)\n"
+                "                JULLThemeSettingsSection()\n"
+                "                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n"
+                "                TVTopShelfSettingsSection()\n")
+          print("theme settings applied")
+          PYEOF
+
+      - name: EPG channel numbers
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+          root = pathlib.Path(".")
+          def patch(rel, old, new):
+              p = root / rel; s = p.read_text(); n = s.count(old)
+              if n != 1: raise SystemExit(f"PATCH FAILED {rel}: {n} for {old[:70]!r}")
+              p.write_text(s.replace(old, new)); print("patched", rel)
+          cell = "Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift"
+          patch(cell,
+                "    let catchupCapable: Bool\n    let metrics: EPGMetrics\n",
+                "    let catchupCapable: Bool\n    var channelNumber: Int = 0\n    let metrics: EPGMetrics\n")
+          patch(cell,
+                "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n",
+                "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n"
+                "        self.channelNumber = row.stream.num\n")
+          patch(cell,
+                "            logo\n            Text(name)\n",
+                "            logo\n"
+                "            if channelNumber > 0 {\n"
+                "                Text(verbatim: \"\\(channelNumber)\")\n"
+                "                    .font(.caption.bold().monospacedDigit())\n"
+                "                    .foregroundStyle(isHub ? EPGColors.cardText : .secondary)\n"
+                "                    .padding(.horizontal, 6)\n"
+                "                    .padding(.vertical, 2)\n"
+                "                    .background(.primary.opacity(0.08), in: Capsule())\n"
+                "            }\n"
+                "            Text(name)\n")
+          print("channel numbers applied")
           PYEOF
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
