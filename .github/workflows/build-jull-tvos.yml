@@ -526,6 +526,347 @@ jobs:
           print("All API-keys patches applied")
           PYEOF
 
+      # Trakt ظاهر دائماً في الخدمات المتصلة (كان مخفياً حتى تُدخل مفاتيحه،
+      # فلا يراه عبدالرحمن أصلاً ليبدأ الربط)، مع حالة إعداد واضحة ورسالة
+      # بدل زر صامت عند غياب المفاتيح. والدليل المصغّر تحت مشغّل الآيفون:
+      # سحب عمود القنوات المجمّد يمرّر الشبكة عمودياً مثل الدليل الكامل.
+      - name: Always show Trakt and fix mini guide column scrolling
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_TRAKT_MINI'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'TRAKT/MINI PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('trakt/mini patched', rel)
+
+          # --- Trakt: قسم الخدمات المتصلة نفسه كان يختفي إن غابت مفاتيح
+          # كل الخدمات، فإظهاره دائماً شرط لوصول عبدالرحمن إلى Trakt ---
+          patch('Lume/Views/Settings/SettingsView.swift',
+                '    /// Whether this build has credentials for any Connected Services entry.\n'
+                '    private var hasConnectedServices: Bool {\n'
+                '        TraktService.shared.isConfigured || SimklService.shared.isConfigured || MDBListService.shared.isConfigured\n'
+                '    }\n',
+                '    /// Connected Services is always shown in JULL: Trakt stays visible\n'
+                '    /// before its API keys are entered, with its setup state spelled\n'
+                '    /// out, instead of the whole section hiding until keys exist.\n'
+                '    private var hasConnectedServices: Bool {\n'
+                '        true\n'
+                '    }\n')
+
+          # iOS: Trakt بلا شرط isConfigured، والحالة تبيّن ما ينقصه
+          patch('Lume/Views/Settings/SettingsPages.swift',
+                '                    if trakt.isConfigured {\n'
+                '                        NavigationLink {\n'
+                '                            TraktIntegrationView()\n'
+                '                        } label: {\n'
+                '                            serviceLabel(\n'
+                '                                "Trakt",\n'
+                '                                systemImage: "arrow.trianglehead.2.clockwise.rotate.90.circle",\n'
+                '                                status: trakt.isConnected ? trakt.username.map { "@\\($0)" } ?? String(localized: "Connected") : nil\n'
+                '                            )\n'
+                '                        }\n'
+                '                    }\n',
+                '                    NavigationLink {\n'
+                '                        TraktIntegrationView()\n'
+                '                    } label: {\n'
+                '                        serviceLabel(\n'
+                '                            "Trakt",\n'
+                '                            systemImage: "arrow.trianglehead.2.clockwise.rotate.90.circle",\n'
+                '                            status: trakt.isConnected ? trakt.username.map { "@\\($0)" } ?? String(localized: "Connected") : trakt.isConfigured ? "غير مربوط" : "أدخل مفاتيح API أولاً"\n'
+                '                        )\n'
+                '                    }\n')
+
+          # tvOS: Trakt بلا شرط، وSimkl/MDBList يبقيان كما هما
+          patch('Lume/Views/Settings/TVConnectedServicesView.swift',
+                '                if TraktService.shared.isConfigured {\n'
+                '                    TVTraktIntegrationView()\n'
+                '                }\n',
+                '                TVTraktIntegrationView()\n')
+
+          # شاشة ربط iOS عند غياب المفاتيح: connect() يعود بصمت، فالزر
+          # يُعطَّل وتظهر خطوات الإعداد وزر يفتح موقع Trakt لإنشاء التطبيق؛
+          # وبعد إدخال المفاتيح يأخذه زر الربط لصفحة التفعيل بالموقع
+          trakt_view = 'Lume/Views/Settings/TraktIntegrationView.swift'
+          patch(trakt_view,
+                '                .disabled(trakt.isConnecting)\n',
+                '                .disabled(trakt.isConnecting || !trakt.isConfigured)\n')
+          patch(trakt_view,
+                '                    Text("Sync the movies and episodes you watch to Trakt, and surface your Trakt watchlist on Home.")\n'
+                '                    if let error = trakt.connectionError {\n',
+                '                    Text("Sync the movies and episodes you watch to Trakt, and surface your Trakt watchlist on Home.")\n'
+                '                    if !trakt.isConfigured {\n'
+                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt، ثم أدخل Client ID وClient Secret في إعدادات «مفاتيح API»، وارجع هنا واضغط ربط الحساب ليأخذك إلى صفحة التفعيل في الموقع.")\n'
+                '                            .foregroundStyle(.orange)\n'
+                '                        if let url = URL(string: "https://trakt.tv/oauth/applications") {\n'
+                '                            Button {\n'
+                '                                openURL(url)\n'
+                '                            } label: {\n'
+                '                                Label("فتح موقع Trakt لإنشاء التطبيق", systemImage: "safari")\n'
+                '                            }\n'
+                '                        }\n'
+                '                    }\n'
+                '                    if let error = trakt.connectionError {\n')
+
+          # شاشة ربط tvOS: نفس الرسالة (لا متصفح، فالعنوان نصاً) وتعطيل الزر
+          tv_trakt = 'Lume/Views/Settings/TVTraktIntegrationView.swift'
+          patch(tv_trakt,
+                '                .disabled(trakt.isConnecting)\n',
+                '                .disabled(trakt.isConnecting || !trakt.isConfigured)\n')
+          patch(tv_trakt,
+                '                Text("Sync the movies and episodes you watch to Trakt, and surface your Trakt watchlist on Home.")\n'
+                '                    .font(.system(size: 24))\n'
+                '                    .foregroundStyle(.secondary)\n'
+                '                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n',
+                '                Text("Sync the movies and episodes you watch to Trakt, and surface your Trakt watchlist on Home.")\n'
+                '                    .font(.system(size: 24))\n'
+                '                    .foregroundStyle(.secondary)\n'
+                '                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n'
+                '\n'
+                '                if !trakt.isConfigured {\n'
+                '                    VStack(alignment: .leading, spacing: 8) {\n'
+                '                        Text("لربط حسابك رسمياً: أنشئ تطبيقاً في موقع Trakt من جوالك أو كمبيوترك، ثم أدخل Client ID وClient Secret في إعدادات «مفاتيح API»، وارجع هنا لربط الحساب برمز التفعيل.")\n'
+                '                        Text(verbatim: "trakt.tv/oauth/applications")\n'
+                '                            .font(.system(size: 24, weight: .semibold))\n'
+                '                    }\n'
+                '                    .font(.system(size: 24))\n'
+                '                    .foregroundStyle(.orange)\n'
+                '                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n'
+                '                }\n')
+
+          # --- الدليل المصغّر (iOS): عمود القنوات مجمّد خارج منطقة التمرير
+          # وبلا إيماءة، فالسحب عليه لم يكن يحرّك شيئاً؛ يُمرَّر إلى الشبكة
+          # بنفس أسلوب الدليل الكامل، مع مومنتوم عند الإفلات ---
+          mini = 'Lume/Views/Player/PlayerCompanionGuideGrid.swift'
+          patch(mini,
+                '        @State private var didStartInitialScroll = false\n',
+                '        @State private var didStartInitialScroll = false\n'
+                '        /// إزاحة الشبكة العمودية عند بدء سحب عمود القنوات.\n'
+                '        @State private var columnDragStartY: CGFloat?\n')
+          patch(mini,
+                '                    PlayerCompanionGuideColumn(model: model, metrics: metrics, sync: sync)\n',
+                '                    PlayerCompanionGuideColumn(model: model, metrics: metrics, sync: sync)\n'
+                '                    .contentShape(Rectangle())\n'
+                '                    // العمود مجمّد خارج منطقة التمرير، فالسحب العمودي عليه\n'
+                '                    // يُمرَّر إلى الشبكة حتى تنزل القنوات والبرامج معاً.\n'
+                '                    .simultaneousGesture(\n'
+                '                        DragGesture(minimumDistance: 8)\n'
+                '                            .onChanged { value in\n'
+                '                                if columnDragStartY == nil { columnDragStartY = sync.offset.y }\n'
+                '                                let start = columnDragStartY ?? sync.offset.y\n'
+                '                                requestColumnScroll(y: start - value.translation.height, animated: false)\n'
+                '                            }\n'
+                '                            .onEnded { value in\n'
+                '                                let start = columnDragStartY ?? sync.offset.y\n'
+                '                                columnDragStartY = nil\n'
+                '                                requestColumnScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
+                '                            }\n'
+                '                    )\n')
+          patch(mini,
+                '        private func issueScroll(to target: CGPoint) {\n',
+                '        /// يحرّك الشبكة عمودياً من سحب عمود القنوات، مع بقاء موضعها\n'
+                '        /// الأفقي؛ العمود والمسطرة يعكسان الإزاحة من الشبكة نفسها.\n'
+                '        /// إلغاء التمرير المعلّق حتى لا يعيد الشبكة لموضع البداية.\n'
+                '        private func requestColumnScroll(y: CGFloat, animated: Bool) {\n'
+                '            pendingScroll = EPGPendingScroll()\n'
+                '            let maxY = max(0, metrics.contentHeight(rowCount: model.rows.count) - sync.viewport.height)\n'
+                '            let target = CGPoint(x: sync.offset.x, y: min(max(0, y), maxY))\n'
+                '            if animated {\n'
+                '                withAnimation(.easeOut(duration: 0.25)) {\n'
+                '                    position.scrollTo(point: target)\n'
+                '                }\n'
+                '            } else {\n'
+                '                position.scrollTo(point: target)\n'
+                '            }\n'
+                '        }\n'
+                '\n'
+                '        private func issueScroll(to target: CGPoint) {\n')
+          PYEOF_TRAKT_MINI
+
+      # منتقي مصادر الأفلام والمسلسلات بروح AIOStreams دون تورنت أو خادم:
+      # تجميع نسخ اشتراكه أصلاً في Lume، ونضيف شرائح تصفية وفرزاً وشارات
+      # أوضح (ترميز/Atmos/ترجمة عربية من اسم النسخة) وشارة الأفضل.
+      - name: VOD source picker filters and badges
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_AIO'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel)
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'AIO PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new))
+              print('aio patched', rel)
+
+          picker = 'Lume/Views/Components/Detail/ContentSourcePicker.swift'
+          # شارات إضافية من اسم النسخة: ترميز وصوت وترجمة عربية
+          patch(picker,
+                '        if let languageCode {\n'
+                '            parts.append(TrackLanguageMatcher.displayName(for: languageCode))\n'
+                '        }\n'
+                '        return parts\n',
+                '        if let languageCode {\n'
+                '            parts.append(TrackLanguageMatcher.displayName(for: languageCode))\n'
+                '        }\n'
+                '        let upper = title.uppercased()\n'
+                '        if upper.contains("HEVC") || upper.contains("H265") || upper.contains("H.265") || upper.contains("X265") {\n'
+                '            parts.append("HEVC")\n'
+                '        } else if upper.contains("AV1") {\n'
+                '            parts.append("AV1")\n'
+                '        }\n'
+                '        if upper.contains("ATMOS") {\n'
+                '            parts.append("Dolby Atmos")\n'
+                '        }\n'
+                '        if title.contains("مترجم") || upper.contains("ARABIC SUB") || upper.contains("AR SUB") {\n'
+                '            parts.append("ترجمة عربية")\n'
+                '        }\n'
+                '        return parts\n')
+          # حالة التصفية والفرز
+          patch(picker,
+                '    #if os(tvOS)\n'
+                '        @FocusState private var focusedID: String?\n'
+                '    #endif\n',
+                '    #if os(tvOS)\n'
+                '        @FocusState private var focusedID: String?\n'
+                '    #endif\n'
+                '    @State private var filter: SourceFilter = .all\n'
+                '    @State private var sort: SourceSort = .best\n\n'
+                '    private enum SourceFilter: String, CaseIterable {\n'
+                '        case all = "الكل"\n'
+                '        case fourK = "4K"\n'
+                '        case hdr = "HDR"\n'
+                '        case arabic = "عربي/مترجم"\n'
+                '    }\n\n'
+                '    private enum SourceSort: String, CaseIterable {\n'
+                '        case best = "الأفضل"\n'
+                '        case quality = "الجودة"\n'
+                '        case name = "الاسم"\n'
+                '    }\n\n'
+                '    private var visibleOptions: [VODSourceOption] {\n'
+                '        let filtered = request.options.filter { option in\n'
+                '            switch filter {\n'
+                '            case .all: return true\n'
+                '            case .fourK: return option.qualityLabel == "4K" || option.qualityLabel == "UHD"\n'
+                '            case .hdr: return option.isHDR || option.isDolbyVision\n'
+                '            case .arabic:\n'
+                '                return option.languageCode == "ar" || option.title.contains("مترجم")\n'
+                '                    || option.title.uppercased().contains("ARABIC")\n'
+                '            }\n'
+                '        }\n'
+                '        switch sort {\n'
+                '        case .best: return filtered\n'
+                '        case .quality:\n'
+                '            return filtered.sorted { qualityRank($0) > qualityRank($1) }\n'
+                '        case .name:\n'
+                '            return filtered.sorted { $0.playlistName.localizedCompare($1.playlistName) == .orderedAscending }\n'
+                '        }\n'
+                '    }\n\n'
+                '    private func qualityRank(_ option: VODSourceOption) -> Int {\n'
+                '        switch option.qualityLabel {\n'
+                '        case "4K", "UHD": return 4\n'
+                '        case "FHD": return 3\n'
+                '        case "HD": return 2\n'
+                '        case "SD": return 1\n'
+                '        default: return 0\n'
+                '        }\n'
+                '    }\n')
+          # شرائح التصفية والفرز تحت العنوان
+          patch(picker,
+                '        VStack(alignment: .leading, spacing: Metrics.headerSpacing) {\n'
+                '            header\n'
+                '            list\n'
+                '        }\n',
+                '        VStack(alignment: .leading, spacing: Metrics.headerSpacing) {\n'
+                '            header\n'
+                '            filterChips\n'
+                '            list\n'
+                '        }\n')
+          patch(picker,
+                '    private var statusLine: String {\n',
+                '    private var filterChips: some View {\n'
+                '        ScrollView(.horizontal, showsIndicators: false) {\n'
+                '            HStack(spacing: 10) {\n'
+                '                ForEach(SourceFilter.allCases, id: \\.self) { item in\n'
+                '                    chip(item.rawValue, selected: filter == item) { filter = item }\n'
+                '                }\n'
+                '                Divider().frame(height: 22)\n'
+                '                ForEach(SourceSort.allCases, id: \\.self) { item in\n'
+                '                    chip(item.rawValue, selected: sort == item) { sort = item }\n'
+                '                }\n'
+                '            }\n'
+                '            .padding(.vertical, 4)\n'
+                '        }\n'
+                '    }\n\n'
+                '    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {\n'
+                '        Button(action: action) {\n'
+                '            Text(verbatim: title)\n'
+                '                .font(.subheadline.weight(.semibold))\n'
+                '                .foregroundStyle(selected ? Color.black : Color.white)\n'
+                '                .padding(.horizontal, 16)\n'
+                '                .padding(.vertical, 8)\n'
+                '                .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())\n'
+                '        }\n'
+                '        .buttonStyle(.plain)\n'
+                '    }\n\n'
+                '    private var statusLine: String {\n')
+          # القائمة تعرض المصفّاة، وشارة الأفضل لأول نسخة صالحة
+          patch(picker,
+                '                ForEach(request.options) { option in\n'
+                '                    row(option)\n'
+                '                }\n',
+                '                ForEach(visibleOptions) { option in\n'
+                '                    row(option)\n'
+                '                }\n'
+                '                if visibleOptions.isEmpty {\n'
+                '                    Text(verbatim: "لا نسخ تطابق هذا التصفية")\n'
+                '                        .foregroundStyle(.secondary)\n'
+                '                        .padding(.vertical, 24)\n'
+                '                }\n')
+          patch(picker,
+                '            ContentSourceRow(\n'
+                '                option: option,\n'
+                '                isRemembered: option.rowID == request.rememberedID,\n'
+                '                hasFailed: request.failedIDs.contains(option.rowID)\n'
+                '            )\n',
+                '            ContentSourceRow(\n'
+                '                option: option,\n'
+                '                isRemembered: option.rowID == request.rememberedID,\n'
+                '                hasFailed: request.failedIDs.contains(option.rowID),\n'
+                '                isBest: option.rowID == request.options.first { !request.failedIDs.contains($0.rowID) }?.rowID\n'
+                '            )\n')
+          patch(picker,
+                '    let isRemembered: Bool\n'
+                '    let hasFailed: Bool\n',
+                '    let isRemembered: Bool\n'
+                '    let hasFailed: Bool\n'
+                '    var isBest = false\n')
+          patch(picker,
+                '                if hasFailed || isRemembered {\n'
+                '                    status\n'
+                '                }\n',
+                '                if hasFailed || isRemembered || isBest {\n'
+                '                    status\n'
+                '                }\n')
+          patch(picker,
+                '        } else {\n'
+                '            // Secondary follows the row\'s text, so it reads on a focused\n',
+                '        } else if isBest {\n'
+                '            Label { Text(verbatim: "الأفضل") } icon: { Image(systemName: "star.fill") }\n'
+                '                .font(Metrics.detailFont.weight(.semibold))\n'
+                '                .foregroundStyle(.secondary)\n'
+                '        } else {\n'
+                '            // Secondary follows the row\'s text, so it reads on a focused\n')
+          print('All AIO source picker patches applied')
+          PYEOF_AIO
+
       # إصلاح اتجاهات الريموت أثناء تصفح القنوات: فوق للصف اللي فوق وتحت للصف اللي تحت
       # وضع Lume الافتراضي (channelUpDown) يجعل فوق ينتقل للقناة التالية في القائمة،
       # فيقرأ كأنه معكوس. الافتراضي في JULL هو ترتيب القائمة، وبمفتاح تخزين جديد
