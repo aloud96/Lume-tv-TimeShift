@@ -79,8 +79,8 @@ struct APIKeysSettingsView: View {
     private static let fields: [APIKeyField] = [
         APIKeyField(infoKey: "TMDBAccessToken", title: "TMDB Access Token", hint: "بيانات الأفلام والصور والمقاطع الدعائية"),
         APIKeyField(infoKey: "MDBListAPIKey", title: "MDBList API Key", hint: "تقييمات IMDb وRotten Tomatoes وTrakt وغيرها"),
-        APIKeyField(infoKey: "TraktClientID", title: "Trakt Client ID", hint: "لربط حساب Trakt الرسمي بالأسفل"),
-        APIKeyField(infoKey: "TraktClientSecret", title: "Trakt Client Secret", hint: "لربط حساب Trakt الرسمي بالأسفل"),
+        APIKeyField(infoKey: "TraktClientID", title: "Trakt Client ID", hint: "لربط حساب Trakt الرسمي"),
+        APIKeyField(infoKey: "TraktClientSecret", title: "Trakt Client Secret", hint: "لربط حساب Trakt الرسمي"),
         APIKeyField(infoKey: "SimklClientID", title: "Simkl Client ID", hint: "مزامنة Simkl"),
         APIKeyField(infoKey: "SimklClientSecret", title: "Simkl Client Secret", hint: "اختياري، لمزامنة Simkl"),
         APIKeyField(infoKey: "MDBListClientID", title: "MDBList Client ID", hint: "مزامنة MDBList وقائمة المشاهدة"),
@@ -202,7 +202,7 @@ struct APIKeysSettingsView: View {
                 } label: {
                     Text(verbatim: "حفظ المفاتيح")
                 }
-                .buttonStyle(.borderedProminent)
+                .jullProminentButtonStyle()
 
                 Button(role: .destructive) {
                     clearAll()
@@ -727,7 +727,7 @@ struct APIKeysSettingsView: View {
                             Image(systemName: "safari")
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .jullProminentButtonStyle()
                 }
             #endif
 
@@ -742,7 +742,7 @@ struct APIKeysSettingsView: View {
 
     private var traktReady: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(verbatim: "معرّفا Trakt محفوظان على جهازك. اضغط الربط وستفتح صفحة Trakt الرسمية للموافقة على حسابك — كلمة مرورك لا تصل إلى التطبيق أبداً.")
+            Text(verbatim: "غير مربوط")
                 .foregroundStyle(.secondary)
 
             Button {
@@ -754,7 +754,7 @@ struct APIKeysSettingsView: View {
                     Image(systemName: "link")
                 }
             }
-            .buttonStyle(.borderedProminent)
+            .jullProminentButtonStyle()
             .disabled(trakt.isConnecting)
 
             if trakt.isConnecting {
@@ -769,35 +769,13 @@ struct APIKeysSettingsView: View {
 
     private var traktSetup: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(verbatim: "الربط الرسمي يحتاج تطبيقاً خاصاً بك في Trakt — مرة واحدة فقط، والمعرّفان يبقيان على جهازك:")
+            Text(verbatim: "غير مربوط")
                 .foregroundStyle(.secondary)
-            Text(verbatim: "١ — افتح صفحة تطبيقات Trakt وسجّل الدخول بحسابك.")
-            Text(verbatim: "٢ — أنشئ تطبيقاً جديداً باسم JULL.")
-            HStack(spacing: 8) {
-                Text(verbatim: "٣ — ضع Redirect URI:")
-                Text(verbatim: "lume://oauth")
-                    .font(.body.monospaced())
-                    .environment(\.layoutDirection, .leftToRight)
-            }
-            Text(verbatim: "٤ — انسخ Client ID وClient Secret والصقهما في حقلي Trakt بالأعلى.")
-            Text(verbatim: "٥ — ارجع إلى هنا واضغط «ربط Trakt رسمياً».")
-
             #if os(tvOS)
                 Text(verbatim: "trakt.tv/oauth/applications")
                     .font(.body.monospaced())
                     .foregroundStyle(.secondary)
                     .environment(\.layoutDirection, .leftToRight)
-                if let url = URL(string: "https://trakt.tv/oauth/applications") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        QRCodeView(string: url.absoluteString)
-                            .frame(width: 200, height: 200)
-                            .background(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        Text(verbatim: "امسح الرمز بجوالك لإنشاء التطبيق")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
             #else
                 Button {
                     if let url = URL(string: "https://trakt.tv/oauth/applications") {
@@ -805,12 +783,12 @@ struct APIKeysSettingsView: View {
                     }
                 } label: {
                     Label {
-                        Text(verbatim: "فتح trakt.tv/oauth/applications")
+                        Text(verbatim: "فتح موقع Trakt")
                     } icon: {
                         Image(systemName: "safari")
                     }
                 }
-                .buttonStyle(.borderedProminent)
+                .jullProminentButtonStyle()
             #endif
         }
     }
@@ -853,6 +831,14 @@ private extension View {
         #else
             buttonStyle(.borderless)
         #endif
+    }
+
+    /// Prominent buttons sit on the neutral (white in dark mode) accent,
+    /// so their label must be dark or it disappears into the background.
+    func jullProminentButtonStyle() -> some View {
+        buttonStyle(.borderedProminent)
+            .tint(.white)
+            .foregroundStyle(.black)
     }
 
     /// Keys are machine text: no autocapitalization, no autocorrection.
