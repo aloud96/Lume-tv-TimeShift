@@ -963,24 +963,31 @@ jobs:
           patch(picker,
                 '    private var statusLine: String {\n',
                 '    private var filterChips: some View {\n'
-                '        ScrollView(.horizontal, showsIndicators: false) {\n'
-                '            HStack(spacing: 10) {\n'
+                '        VStack(alignment: .leading, spacing: 12) {\n'
+                '            HStack(spacing: 12) {\n'
+                '                Text(verbatim: "تصفية").font(.subheadline.weight(.bold)).foregroundStyle(.secondary).fixedSize()\n'
                 '                ForEach(SourceFilter.allCases, id: \\.self) { item in\n'
                 '                    chip(item.rawValue, selected: filter == item) { filter = item }\n'
                 '                }\n'
-                '                Divider().frame(height: 22)\n'
+                '                Spacer(minLength: 0)\n'
+                '            }\n'
+                '            HStack(spacing: 12) {\n'
+                '                Text(verbatim: "فرز").font(.subheadline.weight(.bold)).foregroundStyle(.secondary).fixedSize()\n'
                 '                ForEach(SourceSort.allCases, id: \\.self) { item in\n'
                 '                    chip(item.rawValue, selected: sort == item) { sort = item }\n'
                 '                }\n'
+                '                Spacer(minLength: 0)\n'
                 '            }\n'
-                '            .padding(.vertical, 4)\n'
                 '        }\n'
+                '        .padding(.vertical, 4)\n'
                 '    }\n\n'
                 '    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {\n'
                 '        Button(action: action) {\n'
                 '            Text(verbatim: title)\n'
                 '                .font(.subheadline.weight(.semibold))\n'
                 '                .foregroundStyle(selected ? Color.black : Color.white)\n'
+                '                .lineLimit(1)\n'
+                '                .fixedSize(horizontal: true, vertical: false)\n'
                 '                .padding(.horizontal, 16)\n'
                 '                .padding(.vertical, 8)\n'
                 '                .background(selected ? Color.white : Color.white.opacity(0.12), in: Capsule())\n'
@@ -1311,7 +1318,7 @@ jobs:
                 "                    pickIndex: pickIndex\n"
                 "                )\n"
                 "                if fixtureChannels.isEmpty {\n"
-                "                    fixtureChannels = candidateBroadcasters(in: channels)\n"
+                "                    fixtureChannels = candidateBroadcasters(for: fixture, in: channels)\n"
                 "                }\n"
                 "                resolved[fixture.id] = fixtureChannels\n")
 
@@ -1353,16 +1360,38 @@ jobs:
               /// as candidates when no EPG or name match exists yet (typically an
               /// upcoming fixture before the guide reaches it). Marked with the
               /// weakest source tier so they are never one-tap confident.
-              private static func candidateBroadcasters(in channels: [Channel]) -> [ResolvedChannel] {
-                  let tokens = ["bein sports", "alkass", "ssc sport", "sky sports",
-                                "tnt sports", "dazn", "abu dhabi sports", "dubai sports"]
+              /// حقوق البطولات المعروفة فقط: لا قناة مرشحة بلا أساس
+              /// بطولة. الدوري السعودي وكأس الملك لثمانية/SSC ولا
+              /// يُرشَّح beIN لهما أبداً؛ بطولة غير معروفة = لا مرشحين
+              /// حتى تثبت مطابقة EPG أو اسم.
+              private static func candidateBroadcasters(for fixture: SportsFixture, in channels: [Channel]) -> [ResolvedChannel] {
+                  let league = (fixture.leagueId + " " + fixture.leagueName).lowercased()
+                  let tokens: [String]
+                  if league.contains("ksa.") || league.contains("saudi") {
+                      tokens = ["thmanyah", "ssc"]
+                  } else if league.contains("afc") || league.contains("asia") {
+                      tokens = ["bein sports", "alkass"]
+                  } else if ["eng.", "esp.", "ita.", "ger.", "fra.", "uefa", "champions", "europa",
+                             "premier", "la liga", "serie a", "bundesliga", "ligue"].contains(where: { league.contains($0) }) {
+                      tokens = ["bein sports"]
+                  } else if league.contains("qat") || league.contains("qatar") {
+                      tokens = ["alkass", "bein sports"]
+                  } else if league.contains("uae") || league.contains("emirat") {
+                      tokens = ["abu dhabi sports", "dubai sports"]
+                  } else {
+                      return []
+                  }
                   var seen: Set<String> = []
                   var candidates: [ResolvedChannel] = []
                   for channel in channels {
                       let haystack = channel.nameHaystack
                       guard tokens.contains(where: { haystack.contains($0) })
-                          || channel.summary.name.contains("الكأس")
-                          || channel.summary.name.contains("الرياضية") else { continue }
+                          || (tokens.contains("alkass") && channel.summary.name.contains("الكأس"))
+                          || (tokens.contains("thmanyah") && channel.summary.name.contains("ثمانية")) else { continue }
+                      // حارس صريح: beIN لا ينقل الدوري السعودي.
+                      if league.contains("ksa.") || league.contains("saudi") {
+                          guard !haystack.contains("bein") else { continue }
+                      }
                       guard seen.insert(haystack).inserted else { continue }
                       candidates.append(ResolvedChannel(
                           stream: channel.summary,
@@ -2333,6 +2362,49 @@ jobs:
           p.write_text(s)
           print("JULL QR first-run step applied")
           PYEOF_QR
+
+      - name: JULL EPG live programme colour and pair sync memory
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_EPG'
+          import pathlib, sys
+          def patch_file(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s)
+          # البرنامج الجاري الآن بلون مميز واضح: تعبئة زرقاء قوية وحدّ
+          # أزرق وشريط تقدم ظاهر دائماً ونقطة «الآن»، وخط الآن الأحمر
+          # داخل الخلية عند نسبة التقدم الحقيقية.
+          patch_file("Lume/Views/LiveTV/EPG/EPGComponents.swift", [
+              ("        return .primary.opacity(isLive ? 0.12 : 0.05)",
+               "        return isLive ? EPGColors.live.opacity(0.32) : .primary.opacity(0.05)"),
+              ("        isCard ? EPGColors.cardBorder : .primary.opacity(0.1)",
+               "        isCard ? EPGColors.cardBorder : (isLive ? EPGColors.live.opacity(0.9) : .primary.opacity(0.1))"),
+              ("                if isCard, isLive {\n                    progressBar\n                }",
+               "                if isLive, !cell.isGap {\n                    progressBar\n                }"),
+              ("            .clipShape(shape)",
+               "            .overlay(alignment: .leading) {\n"
+               "                if isLive, !cell.isGap {\n"
+               "                    GeometryReader { geo in\n"
+               "                        Rectangle()\n"
+               "                            .fill(Color.red)\n"
+               "                            .frame(width: 3)\n"
+               "                            .offset(x: geo.size.width * CGFloat(min(max(cell.progress(at: now), 0), 1)))\n"
+               "                    }\n"
+               "                }\n"
+               "            }\n"
+               "            .clipShape(shape)"),
+          ])
+          # قناة الصورة الحالية لذاكرة إزاحة زوج (صورة + معلّق).
+          patch_file("Lume/Views/Player/FullScreenPlayerView.swift", [
+              ("                    CommentatorOverlay()",
+               "                    CommentatorOverlay(pictureKey: activeMedia.id)"),
+          ])
+          print("JULL EPG live colour + pair sync step applied")
+          PYEOF_EPG
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
