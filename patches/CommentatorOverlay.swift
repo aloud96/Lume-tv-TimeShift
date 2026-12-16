@@ -8,7 +8,7 @@
 //
 //  إعادة بناء: تضمين قسم المصادر الصوتية الخارجية في إصدار IPA.
 //  إعادة بناء بعد فشل البناء 34 لعدم توفر Runner من GitHub (لا خطأ كود).
-//  تصميم «زجاجي داكن فخم» باختيار عبدالرحمن: لوحة وزر المعلّق.
+//  تصميم Apple الأصلي باختيار عبدالرحمن: واجهة Apple TV ومشغّل Apple النظيف.
 
 import Observation
 import SwiftData
@@ -371,22 +371,25 @@ enum ExternalAudioStore {
     }
 }
 
-/// لوحة ألوان JULL «زجاجي داكن فخم» التي اختارها عبدالرحمن:
-/// أسود عميق بلمسة زرقاء هادئة وحدود رقيقة. ألوان صريحة لا
-/// `accentColor` (يظهر أبيض على tvOS)، وتعتيمات ثابتة بلا blur
-/// حي فوق فيديو 4K HDR حتى لا يثقل التنقل.
-private enum JULLGlass {
-    static let accent = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1)
-    static let panelTop = Color(.sRGB, red: 16 / 255, green: 22 / 255, blue: 34 / 255, opacity: 0.94)
-    static let panelBottom = Color(.sRGB, red: 5 / 255, green: 7 / 255, blue: 12 / 255, opacity: 0.96)
-    static let chipFill = Color.white.opacity(0.08)
-    static let chipBorder = Color.white.opacity(0.16)
-    static let selectedFill = accent.opacity(0.38)
+/// لوحة ألوان JULL بأسلوب Apple الأصلي الذي اختاره عبدالرحمن:
+/// أسود ورمادي نظامي مثل تطبيق Apple TV ومشغّل أفلام Apple،
+/// تركيز أبيض يكبر بهدوء، وبلا لمسة زرقاء زجاجية. تعتيمات
+/// ثابتة بلا blur حي فوق فيديو 4K HDR حتى لا يثقل التنقل.
+private enum JULLAppleStyle {
+    /// أزرق نظامي خفيف للمؤشرات فقط، لا لتلوين البطاقات.
+    static let accent = Color(.sRGB, red: 10 / 255, green: 132 / 255, blue: 1)
+    /// رمادي لوحات Apple الداكن (#1C1C1E) إلى أسود نقي.
+    static let panelTop = Color(.sRGB, red: 28 / 255, green: 28 / 255, blue: 30 / 255, opacity: 0.97)
+    static let panelBottom = Color.black.opacity(0.97)
+    static let chipFill = Color.white.opacity(0.10)
+    static let chipBorder = Color.white.opacity(0.08)
+    /// المختار رمادي فاتح محايد مثل أزرار Apple، لا أزرق.
+    static let selectedFill = Color.white.opacity(0.28)
 }
 
-/// نمط أزرار لوحة المعلّق وزرّه في الشريط: بطاقة زجاجية داكنة
-/// بحد رقيق، وعند التركيز خلفية بيضاء ونص داكن مقروء دائماً
-/// وتكبير ناعم بسيط.
+/// نمط أزرار لوحة المعلّق بأسلوب Apple: بطاقة رمادية ناعمة
+/// بزوايا مستديرة، وعند التركيز خلفية بيضاء ونص داكن مقروء
+/// دائماً وتكبير هادئ مع ظل خفيف مثل بطاقات Apple TV.
 private struct CommentatorFocusButtonStyle: ButtonStyle {
     var selected: Bool = false
     @Environment(\.isFocused) private var isFocused
@@ -395,16 +398,17 @@ private struct CommentatorFocusButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(isFocused ? Color.black : Color.white)
             .background(
-                isFocused ? Color.white : (selected ? JULLGlass.selectedFill : JULLGlass.chipFill),
+                isFocused ? Color.white : (selected ? JULLAppleStyle.selectedFill : JULLAppleStyle.chipFill),
                 in: RoundedRectangle(cornerRadius: 16, style: .continuous)
             )
             .overlay {
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(
-                        isFocused ? Color.white : (selected ? JULLGlass.accent.opacity(0.65) : JULLGlass.chipBorder),
+                        isFocused ? Color.white : (selected ? Color.white.opacity(0.45) : JULLAppleStyle.chipBorder),
                         lineWidth: 1
                     )
             }
+            .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 6)
             .scaleEffect(isFocused ? 1.03 : 1.0)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
@@ -569,7 +573,7 @@ struct CommentatorOverlay: View {
         #endif
         .background(
             LinearGradient(
-                colors: [JULLGlass.panelTop, JULLGlass.panelBottom],
+                colors: [JULLAppleStyle.panelTop, JULLAppleStyle.panelBottom],
                 startPoint: .top, endPoint: .bottom
             ),
             in: RoundedRectangle(cornerRadius: 32, style: .continuous)
