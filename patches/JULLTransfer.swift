@@ -580,7 +580,7 @@ enum JULLTransferError: Error {
                 let preview = AVCaptureVideoPreviewLayer(session: session)
                 preview.videoGravity = .resizeAspectFill
                 preview.frame = controller.view.bounds
-                preview.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+                // CALayer.autoresizingMask غير متاح على iOS؛ الإطار يُضبط من حدود الشاشة.
                 controller.view.layer.insertSublayer(preview, at: 0)
                 self.session = session
                 DispatchQueue.global(qos: .userInitiated).async {
