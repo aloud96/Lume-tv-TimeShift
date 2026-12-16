@@ -2283,6 +2283,57 @@ jobs:
           print("JULL live sync step applied")
           PYEOF_SYNC
 
+      # زر باركود واضح في شاشة إضافة الاشتراك الأولى على tvOS يفتح
+      # مستقبل النقل المشفر نفسه، حتى لا يحتاج أول تشغيل إدخالاً بالريموت.
+      - name: JULL QR receive on first-run Add Playlist (tvOS)
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_QR'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Views/LoginView.swift")
+          s = p.read_text()
+          def patch(old, new):
+              global s
+              if s.count(old) != 1:
+                  print(f"ANCHOR FAIL count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
+              s = s.replace(old, new)
+          patch("    @State var showDiagnostics = false\n",
+                "    @State var showDiagnostics = false\n"
+                "    #if os(tvOS)\n"
+                "        @State var showJULLTransfer = false\n"
+                "    #endif\n")
+          patch("                        // Only offer Cancel when presented modally (the Settings\n",
+                "                        Button {\n"
+                "                            showJULLTransfer = true\n"
+                "                        } label: {\n"
+                "                            Label(\"استقبال من الآيفون بالباركود\", systemImage: \"qrcode\")\n"
+                "                        }\n"
+                "                        .buttonStyle(TVSettingsActionButtonStyle(prominent: true))\n"
+                "                        .disabled(isLoading)\n\n"
+                "                        // Only offer Cancel when presented modally (the Settings\n")
+          patch("            .fullScreenCover(isPresented: $showDiagnostics) {\n"
+                "                TVDiagnosticsView(origin: diagnosticsOrigin, visibleProblem: errorMessage)\n"
+                "            }\n",
+                "            .fullScreenCover(isPresented: $showDiagnostics) {\n"
+                "                TVDiagnosticsView(origin: diagnosticsOrigin, visibleProblem: errorMessage)\n"
+                "            }\n"
+                "            .fullScreenCover(isPresented: $showJULLTransfer) {\n"
+                "                VStack(alignment: .leading, spacing: 28) {\n"
+                "                    JULLTransferReceiverView()\n"
+                "                    Button(\"رجوع\") { showJULLTransfer = false }\n"
+                "                        .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                }\n"
+                "                .frame(maxWidth: TVSettingsMetrics.contentMaxWidth, alignment: .leading)\n"
+                "                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)\n"
+                "                .padding(.horizontal, 96)\n"
+                "                .padding(.vertical, 72)\n"
+                "                .tvSettingsBackground()\n"
+                "                .onExitCommand { showJULLTransfer = false }\n"
+                "            }\n")
+          p.write_text(s)
+          print("JULL QR first-run step applied")
+          PYEOF_QR
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
