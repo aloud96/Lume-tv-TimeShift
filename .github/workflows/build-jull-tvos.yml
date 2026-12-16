@@ -1986,6 +1986,93 @@ jobs:
           print("JULL perf step applied")
           PYEOF
 
+      # شارات تقييم احترافية مرسومة SwiftUI في تفاصيل الأفلام
+      # والمسلسلات، ورقم عريض بمقام رمادي، وتقييم البطل يطابق
+      # المصدر الأساسي (IMDb ثم TMDB).
+      - name: JULL professional rating badges and hero consistency
+        working-directory: lume
+        run: |
+          if [ ! -f "patches/JULLRatingBadges.swift" ]; then
+            echo "ERROR: patches/JULLRatingBadges.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLRatingBadges.swift Lume/Views/Components/Detail/JULLRatingBadges.swift
+          echo "JULLRatingBadges copied"
+          python3 - <<'PYEOF2'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+          patch("Lume/Views/Components/Detail/ExternalRatingsView.swift", [
+              ("                    Circle()\n                        .fill(rating.tint)\n                        .frame(width: 10, height: 10)\n                    VStack(alignment: .leading, spacing: 1) {\n                        Text(rating.value)\n                            .font(.subheadline.weight(.semibold))",
+               "                    JULLRatingBrandBadge(rating: rating)\n                    VStack(alignment: .leading, spacing: 1) {\n                        JULLRatingScoreText(rating: rating, primarySize: 17)"),
+          ])
+          patch("Lume/Views/TV/TVDetailComponents.swift", [
+              ("                            Circle()\n                                .fill(rating.tint)\n                                .frame(width: 16, height: 16)\n                            VStack(alignment: .leading, spacing: 2) {\n                                Text(rating.value)\n                                    .font(.system(size: 28, weight: .semibold))\n                                    .foregroundStyle(.white)",
+               "                            JULLRatingBrandBadge(rating: rating, scale: 1.7)\n                            VStack(alignment: .leading, spacing: 2) {\n                                JULLRatingScoreText(rating: rating, primarySize: 30, primaryColor: .white)"),
+              ('                    Text(String(format: "%.1f", rating))',
+               '                    Text(String(format: "%.1f", rating * 2))'),
+          ])
+          patch("Lume/Views/Movies/MovieDetailView.swift", [
+              ("            rating: movie.rating > 0 ? movie.rating : nil,",
+               "            rating: ExternalRating.jullHeroRating10(from: movie.externalRatings) ?? (movie.rating > 0 ? movie.rating : nil),"),
+          ])
+          patch("Lume/Views/Series/SeriesDetailView.swift", [
+              ("        let ratingValue = series.rating.flatMap(Double.init)",
+               "        let ratingValue = ExternalRating.jullHeroRating10(from: series.externalRatings) ?? series.rating.flatMap(Double.init)"),
+          ])
+          patch("Lume/Views/TV/TVMovieDetailView.swift", [
+              ("        private var rating5: Double {\n            if movie.rating5Based > 0 { return min(movie.rating5Based, 5) }",
+               "        private var rating5: Double {\n            if let hero = ExternalRating.jullHeroRating10(from: movie.externalRatings) { return hero / 2 }\n            if movie.rating5Based > 0 { return min(movie.rating5Based, 5) }"),
+          ])
+          patch("Lume/Views/TV/TVSeriesDetailView.swift", [
+              ("        private var rating5: Double {\n            if let raw = series.rating5Based, let value = Double(raw), value > 0 { return min(value, 5) }",
+               "        private var rating5: Double {\n            if let hero = ExternalRating.jullHeroRating10(from: series.externalRatings) { return hero / 2 }\n            if let raw = series.rating5Based, let value = Double(raw), value > 0 { return min(value, 5) }"),
+          ])
+          PYEOF2
+
+      # من Nowseen: صفوف رائجة مرقمة وشريط تقدم على بطاقة الفيلم
+      # في الشبكات (بطاقات الرئيسية عندها شريط أصلاً).
+      - name: JULL Nowseen numbered trending and card progress
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF3'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+          patch("Lume/Views/Home/HomeRows.swift", [
+              ("    var onSeeAll: (() -> Void)?\n    var animationNamespace: Namespace.ID?",
+               "    var onSeeAll: (() -> Void)?\n    var animationNamespace: Namespace.ID?\n    /// JULL (Nowseen idea): big rank number on each card (trending).\n    var numbered: Bool = false"),
+              ("                    ForEach(items) { item in\n                        HomeItemCell(",
+               "                    ForEach(Array(items.enumerated()), id: \\.element.id) { index, item in\n                        HomeItemCell("),
+              ("                            animationNamespace: animationNamespace\n                        )\n                    }",
+               "                            animationNamespace: animationNamespace\n                        )\n                        .overlay(alignment: .bottomLeading) {\n                            if numbered {\n                                Text(\"\\(index + 1)\")\n                                    .font(.system(size: PosterCardMetrics.posterWidth * 0.34, weight: .heavy))\n                                    .foregroundStyle(.white)\n                                    .shadow(color: .black.opacity(0.85), radius: 3, x: 0, y: 2)\n                                    .padding(.leading, 2)\n                                    .padding(.bottom, PosterCardMetrics.posterHeight * 0.16)\n                                    .accessibilityLabel(Text(\"\\(index + 1)\"))\n                            }\n                        }\n                    }"),
+          ])
+          patch("Lume/Views/Home/HomeView.swift", [
+              ('                rail("Trending Movies", trendingMovies)',
+               '                rail("Trending Movies", trendingMovies, numbered: true)'),
+              ('                rail("Trending Series", trendingSeries)',
+               '                rail("Trending Series", trendingSeries, numbered: true)'),
+              ("        onRemove: ((HomeMediaItem) -> Void)? = nil\n    ) -> some View {",
+               "        onRemove: ((HomeMediaItem) -> Void)? = nil,\n        numbered: Bool = false\n    ) -> some View {"),
+              ("                onStartMultiView: startMultiView,\n                animationNamespace: animationNamespace\n            )",
+               "                onStartMultiView: startMultiView,\n                animationNamespace: animationNamespace,\n                numbered: numbered\n            )"),
+          ])
+          patch("Lume/Views/Components/Cards/MovieCardView.swift", [
+              ("            .posterArtworkFrame(fillsWidth: fillsWidth)\n            .watchedBadge(",
+               "            .posterArtworkFrame(fillsWidth: fillsWidth)\n            .overlay(alignment: .bottom) {\n                if !movie.isWatched, let duration = movie.durationSecs, duration > 0, movie.watchProgress > 0 {\n                    ProgressView(value: min(movie.watchProgress / Double(duration), 1))\n                        .progressViewStyle(.linear)\n                        .tint(.blue)\n                        .padding(.horizontal, 6)\n                        .padding(.bottom, 6)\n                }\n            }\n            .watchedBadge("),
+          ])
+          PYEOF3
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
