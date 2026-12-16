@@ -2331,15 +2331,30 @@ jobs:
                 "    #if os(tvOS)\n"
                 "        @State var showJULLTransfer = false\n"
                 "    #endif\n")
-          patch("                        // Only offer Cancel when presented modally (the Settings\n",
+          # تبسيط دخول التلفاز: باركود بارز أعلى الشاشة مع شرح تحته،
+          # ويدوي Xtream/M3U فقط بلا Stalker/Server على tvOS.
+          patch("                    Picker(\"Playlist Type\", selection: $sourceType) {\n"
+                "                        ForEach(LoginSourceType.allCases, id: \\.self) { type in\n",
+                "                    VStack(alignment: .leading, spacing: 12) {\n"
                 "                        Button {\n"
                 "                            showJULLTransfer = true\n"
                 "                        } label: {\n"
-                "                            Label(\"استقبال من الآيفون بالباركود\", systemImage: \"qrcode\")\n"
+                "                            Label(\"الدخول بالباركود من الآيفون\", systemImage: \"qrcode\")\n"
                 "                        }\n"
                 "                        .buttonStyle(TVSettingsActionButtonStyle(prominent: true))\n"
-                "                        .disabled(isLoading)\n\n"
-                "                        // Only offer Cancel when presented modally (the Settings\n")
+                "                        .disabled(isLoading)\n"
+                "                        Text(\"امسح الرمز من تطبيق JULL على آيفونك لنقل اشتراكك ومفاتيحك بأمان دون كتابة بالريموت، أو أدخل Xtream أو M3U يدوياً بالأسفل.\")\n"
+                "                            .font(.system(size: TVSettingsMetrics.secondaryFontSize))\n"
+                "                            .foregroundStyle(.secondary)\n"
+                "                            .fixedSize(horizontal: false, vertical: true)\n"
+                "                    }\n"
+                "                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n\n"
+                "                    Text(\"أو الدخول اليدوي\")\n"
+                "                        .font(.system(size: TVSettingsMetrics.secondaryFontSize, weight: .semibold))\n"
+                "                        .foregroundStyle(.secondary)\n"
+                "                        .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n\n"
+                "                    Picker(\"Playlist Type\", selection: $sourceType) {\n"
+                "                        ForEach([LoginSourceType.xtream, .m3u], id: \\.self) { type in\n")
           patch("            .fullScreenCover(isPresented: $showDiagnostics) {\n"
                 "                TVDiagnosticsView(origin: diagnosticsOrigin, visibleProblem: errorMessage)\n"
                 "            }\n",
@@ -2379,7 +2394,7 @@ jobs:
           # أزرق وشريط تقدم ظاهر دائماً ونقطة «الآن»، وخط الآن الأحمر
           # داخل الخلية عند نسبة التقدم الحقيقية.
           patch_file("Lume/Views/LiveTV/EPG/EPGComponents.swift", [
-              ("        return .primary.opacity(isLive ? 0.12 : 0.05)",
+              ("        return .primary.opacity(isLive ? 0.16 : 0.05)",
                "        return isLive ? EPGColors.live.opacity(0.32) : .primary.opacity(0.05)"),
               ("        isCard ? EPGColors.cardBorder : .primary.opacity(0.1)",
                "        isCard ? EPGColors.cardBorder : (isLive ? EPGColors.live.opacity(0.9) : .primary.opacity(0.1))"),
@@ -2405,6 +2420,160 @@ jobs:
           ])
           print("JULL EPG live colour + pair sync step applied")
           PYEOF_EPG
+
+      - name: JULL Chillio-style rating votes and play arrangement
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CHILLIO'
+          import pathlib, sys
+          def patch_file(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s)
+          # عدد الأصوات الحقيقي من MDBList (حقل votes) يُحفظ مع التقييم
+          # ويظهر تحته مثل Chillio؛ غيابه يعني لا رقم مخترعاً.
+          patch_file("Lume/Models/ExternalRating.swift", [
+              ("    let value: String\n",
+               "    let value: String\n    /// Real vote count from MDBList, when supplied.\n    var votes: Int? = nil\n"),
+          ])
+          patch_file("Lume/Services/Network/MDBListClient.swift", [
+              ("result.append(ExternalRating(source: source, value: source.formattedValue(value)))",
+               "result.append(ExternalRating(source: source, value: source.formattedValue(value), votes: entry.votes))"),
+              ("    let value: Double?\n}",
+               "    let value: Double?\n    let votes: Int?\n}"),
+          ])
+          # أيقونات أكبر بروح Chillio وعدد الأصوات تحت الاسم.
+          patch_file("Lume/Views/Components/Detail/ExternalRatingsView.swift", [
+              ("JULLRatingBrandBadge(rating: rating)",
+               "JULLRatingBrandBadge(rating: rating, scale: 1.5)"),
+              ("                        Text(rating.source.displayName)\n                            .font(.caption2)\n                            .foregroundStyle(.secondary)",
+               "                        Text(rating.source.displayName)\n                            .font(.caption2)\n                            .foregroundStyle(.secondary)\n                        if let votes = rating.jullVotesLabel {\n                            Text(votes)\n                                .font(.caption2)\n                                .foregroundStyle(.secondary)\n                        }"),
+          ])
+          patch_file("Lume/Views/TV/TVDetailComponents.swift", [
+              ("JULLRatingBrandBadge(rating: rating, scale: 1.7)",
+               "JULLRatingBrandBadge(rating: rating, scale: 2.4)"),
+              ("                                Text(rating.source.displayName)\n                                    .font(.system(size: 20))\n                                    .foregroundStyle(.white.opacity(0.6))",
+               "                                Text(rating.source.displayName)\n                                    .font(.system(size: 20))\n                                    .foregroundStyle(.white.opacity(0.6))\n                                if let votes = rating.jullVotesLabel {\n                                    Text(votes)\n                                        .font(.system(size: 20))\n                                        .foregroundStyle(.white.opacity(0.6))\n                                }"),
+          ])
+          # زر ثانوي بنص اختياري لزر «مشاهَد» تحت التشغيل.
+          patch_file("Lume/Views/TV/TVDetailButtons.swift", [
+              ("        let systemImage: String\n        var action: () -> Void",
+               "        let systemImage: String\n        var showsTitle: Bool = false\n        var action: () -> Void"),
+              ("                Image(systemName: systemImage)\n                    .symbolReplaceTransition(value: systemImage)\n                    .font(.system(size: 30, weight: .semibold))",
+               "                HStack(spacing: 12) {\n                    Image(systemName: systemImage)\n                        .symbolReplaceTransition(value: systemImage)\n                    if showsTitle { Text(title) }\n                }\n                .font(.system(size: 30, weight: .semibold))"),
+          ])
+          # ترتيب التشغيل تلفازياً: تشغيل/متابعة بارز، مفضلة بجانبه، مشاهَد تحته.
+          patch_file("Lume/Views/TV/TVMovieDetailView.swift", [
+              ("""                TVPlayButton(
+                              title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",
+                              isEnabled: isPlayable,
+                              chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },
+                              action: { startPlayback() }
+                          )
+                          .focused($focus, equals: .play)
+                          .missingPlaylistNotice(!isPlayable)
+
+                          HStack(spacing: 18) {
+                              TVSecondaryActionButton(
+                                  title: groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                  systemImage: groupState.isFavorite ? "heart.fill" : "heart",
+                                  action: toggleFavorite
+                              )
+
+                              TVSecondaryActionButton(
+                                  title: groupState.isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                                  systemImage: groupState.isWatched ? "checkmark.circle.fill" : "checkmark.circle",
+                                  action: toggleWatched
+                              )
+                          }""",
+               """                HStack(spacing: 18) {
+                              TVPlayButton(
+                                  title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",
+                                  isEnabled: isPlayable,
+                                  chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },
+                                  action: { startPlayback() }
+                              )
+                              .focused($focus, equals: .play)
+                              .missingPlaylistNotice(!isPlayable)
+
+                              TVSecondaryActionButton(
+                                  title: groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                  systemImage: groupState.isFavorite ? "heart.fill" : "heart",
+                                  action: toggleFavorite
+                              )
+                              .frame(width: 96)
+                          }
+
+                          TVSecondaryActionButton(
+                              title: groupState.isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                              systemImage: groupState.isWatched ? "checkmark.circle.fill" : "checkmark.circle",
+                              showsTitle: true,
+                              action: toggleWatched
+                          )"""),
+          ])
+          patch_file("Lume/Views/TV/TVSeriesDetailView.swift", [
+              ("""                TVPlayButton(
+                              title: playTitle,
+                              isEnabled: isPlayable,
+                              chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },
+                              action: { playNext() }
+                          )
+                          .focused($focus, equals: .play)
+                          .missingPlaylistNotice(seriesPlaylist == nil && sourceOptions.isEmpty)
+                          HStack(spacing: 18) {
+                              TVSecondaryActionButton(
+                                  title: groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                  systemImage: groupState.isFavorite ? "heart.fill" : "heart",
+                                  action: toggleFavorite
+                              )
+                              if sourceOptions.count > 1 {
+                                  sourceSwitcher
+                              }
+                              Spacer(minLength: 0)
+                          }""",
+               """                HStack(spacing: 18) {
+                              TVPlayButton(
+                                  title: playTitle,
+                                  isEnabled: isPlayable,
+                                  chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },
+                                  action: { playNext() }
+                              )
+                              .focused($focus, equals: .play)
+                              .missingPlaylistNotice(seriesPlaylist == nil && sourceOptions.isEmpty)
+
+                              TVSecondaryActionButton(
+                                  title: groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites",
+                                  systemImage: groupState.isFavorite ? "heart.fill" : "heart",
+                                  action: toggleFavorite
+                              )
+                              .frame(width: 96)
+                          }
+                          if let episode = nextEpisode {
+                              TVSecondaryActionButton(
+                                  title: episode.isWatched ? "Mark as Unwatched" : "Mark as Watched",
+                                  systemImage: episode.isWatched ? "checkmark.circle.fill" : "checkmark.circle",
+                                  showsTitle: true,
+                                  action: { toggleWatched(episode) }
+                              )
+                          }
+                          if sourceOptions.count > 1 {
+                              sourceSwitcher
+                          }"""),
+          ])
+          # ترتيب التشغيل على الآيفون بنفس الروح.
+          patch_file("Lume/Views/Movies/MovieDetailView.swift", [
+              ('        return PrimaryPlayButton(\n            title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",\n            isEnabled: isPlayable,\n            chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },\n            action: { startPlayback() }\n        )\n        .missingPlaylistNotice(!isPlayable)',
+               '        return VStack(spacing: 12) {\n            HStack(spacing: 12) {\n                PrimaryPlayButton(\n                    title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",\n                    isEnabled: isPlayable,\n                    chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },\n                    action: { startPlayback() }\n                )\n                .missingPlaylistNotice(!isPlayable)\n                Button { toggleFavorite() } label: {\n                    Image(systemName: groupState.isFavorite ? "heart.fill" : "heart")\n                        .font(.headline)\n                        .frame(width: 52, height: 52)\n                }\n                .buttonStyle(.bordered)\n                .accessibilityLabel(groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites")\n            }\n            Button { toggleWatched() } label: {\n                Label(groupState.isWatched ? "Mark as Unwatched" : "Mark as Watched",\n                      systemImage: groupState.isWatched ? "checkmark.circle.fill" : "checkmark.circle")\n                    .frame(maxWidth: .infinity)\n            }\n            .buttonStyle(.bordered)\n            .controlSize(.large)\n        }'),
+          ])
+          patch_file("Lume/Views/Series/SeriesDetailView+Sources.swift", [
+              ('            PrimaryPlayButton(\n                title: playTitle,\n                isEnabled: isPlayable,\n                chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },\n                action: { playNext() }\n            )\n            .missingPlaylistNotice(!isPlayable)',
+               '            HStack(spacing: 12) {\n                PrimaryPlayButton(\n                    title: playTitle,\n                    isEnabled: isPlayable,\n                    chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },\n                    action: { playNext() }\n                )\n                .missingPlaylistNotice(!isPlayable)\n                Button { toggleFavorite() } label: {\n                    Image(systemName: groupState.isFavorite ? "heart.fill" : "heart")\n                        .font(.headline)\n                        .frame(width: 52, height: 52)\n                }\n                .buttonStyle(.bordered)\n                .accessibilityLabel(groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites")\n            }\n            if let episode = nextEpisode {\n                Button { toggleWatched(episode) } label: {\n                    Label(episode.isWatched ? "Mark as Unwatched" : "Mark as Watched",\n                          systemImage: episode.isWatched ? "checkmark.circle.fill" : "checkmark.circle")\n                        .frame(maxWidth: .infinity)\n                }\n                .buttonStyle(.bordered)\n                .controlSize(.large)\n            }'),
+          ])
+          print("JULL Chillio ratings votes + play arrangement step applied")
+          PYEOF_CHILLIO
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
