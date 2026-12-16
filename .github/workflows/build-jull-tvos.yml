@@ -71,6 +71,36 @@ jobs:
           ])
           PYEOF
 
+
+      # استوديو مزامنة المعلّق: إيقاف الصورة الرئيسية مدة معلومة
+      # عبر نقل التشغيل المشترك الذي تربطه المحركات الخمسة كلها.
+      - name: TimeShift studio main picture pause
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_TS'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Services/Player/NowPlayingService.swift")
+          s = p.read_text()
+          old = """    func detachTransport(owner: AnyObject) {
+                  guard transportOwner == ObjectIdentifier(owner) else { return }
+                  transport = nil
+                  transportOwner = nil
+              }
+          """
+          new = old + """
+              /// JULL TimeShift studio: pause/resume the main picture
+              /// through whichever engine attached its transport.
+              var jullMainIsPlaying: Bool { transport?.isPlaying() ?? false }
+              func jullPauseMain() { transport?.pause() }
+              func jullPlayMain() { transport?.play() }
+          """
+          if s.count(old) != 1:
+              print(f"ANCHOR FAIL NowPlayingService detachTransport count={s.count(old)}")
+              sys.exit(1)
+          p.write_text(s.replace(old, new))
+          print("patched NowPlayingService for TimeShift studio")
+          PYEOF_TS
+
       # صوت الملعب على tvOS: ربط PlayerVolumeStore بالمحركات كان مقصوراً
       # على macOS، فتغيير أجواء الملعب لا يصل لأي محرك على Apple TV.
       # تقرير جودة البث: تقييم البت ريت الفعلي وحفظ آخر قياس لكل قناة
@@ -1611,6 +1641,349 @@ jobs:
                 "            }\n"
                 "            VStack(alignment: .leading, spacing: 3) {\n")
           print("channel numbers applied")
+          PYEOF
+
+      - name: JULL perf image cap Arabic search and timing
+        working-directory: lume
+        run: |
+          if [ ! -f "patches/JULLPerf.swift" ]; then
+            echo "ERROR: patches/JULLPerf.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLPerf.swift Lume/Services/Diagnostics/JULLPerf.swift
+          echo "JULLPerf copied"
+          python3 - <<'PYEOF'
+          import pathlib
+
+          root = pathlib.Path(".")
+
+          def patch(rel, old, new):
+              p = root / rel
+              s = p.read_text()
+              n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f"PATCH FAILED {rel}: expected 1 occurrence, found {n} for: {old[:80]!r}")
+              p.write_text(s.replace(old, new))
+              print("patched", rel, ":", old.strip()[:60])
+
+          # 1) ImagePipeline concurrency cap: at most 8 network/decode loads
+          #    at once, queued loads wake with CancellationError when their
+          #    last viewer scrolls away (release() already cancels the task).
+          img = "Lume/Services/Images/ImagePipeline.swift"
+          patch(img,
+                "        config.urlCache = nil\n",
+                "        config.urlCache = nil\n"
+                "        config.httpMaximumConnectionsPerHost = 8\n")
+          patch(img,
+                "    private nonisolated static func load(url: URL, maxPixelSize: CGFloat?, key: String, retries: Int) async throws -> PlatformImage {\n",
+                "    private nonisolated static func load(url: URL, maxPixelSize: CGFloat?, key: String, retries: Int) async throws -> PlatformImage {\n"
+                "        // JULL: cap concurrent network/decode work so fast remote\n"
+                "        // scrolling cannot flood the cores and drop frames. Queued\n"
+                "        // loads cancelled by release() wake immediately below.\n"
+                "        try await ImageLoadGate.shared.acquire()\n"
+                "        defer { Task { await ImageLoadGate.shared.release() } }\n")
+          gate = '''
+
+          /// Counting gate bounding concurrent image loads (network + decode).
+          /// Waiters queue FIFO; a waiter whose task is cancelled while queued
+          /// is removed and resumed with `CancellationError` at once, so a
+          /// scrolled-away cell never holds a slot it no longer needs.
+          actor ImageLoadGate {
+              static let shared = ImageLoadGate(limit: 8)
+
+              private let limit: Int
+              private var permits: Int
+              private var waiters: [(id: UInt64, continuation: CheckedContinuation<Void, Error>)] = []
+              private var cancelled: Set<UInt64> = []
+              private var nextID: UInt64 = 0
+
+              init(limit: Int) {
+                  self.limit = limit
+                  permits = limit
+              }
+
+              func acquire() async throws {
+                  if permits > 0, waiters.isEmpty {
+                      permits -= 1
+                      return
+                  }
+                  nextID &+= 1
+                  let id = nextID
+                  try await withTaskCancellationHandler {
+                      try await withCheckedThrowingContinuation { continuation in
+                          Task { await self.enqueue(id: id, continuation: continuation) }
+                      }
+                  } onCancel: {
+                      Task { await self.cancelWaiter(id: id) }
+                  }
+                  // Granted in the same instant the caller went away: hand the
+                  // permit straight back instead of loading for nobody.
+                  if Task.isCancelled {
+                      release()
+                      throw CancellationError()
+                  }
+              }
+
+              func release() {
+                  if waiters.isEmpty {
+                      permits = min(permits + 1, limit)
+                  } else {
+                      waiters.removeFirst().continuation.resume()
+                  }
+              }
+
+              private func enqueue(id: UInt64, continuation: CheckedContinuation<Void, Error>) {
+                  if cancelled.remove(id) != nil {
+                      continuation.resume(throwing: CancellationError())
+                  } else if permits > 0, waiters.isEmpty {
+                      permits -= 1
+                      continuation.resume()
+                  } else {
+                      waiters.append((id: id, continuation: continuation))
+                  }
+              }
+
+              private func cancelWaiter(id: UInt64) {
+                  if let index = waiters.firstIndex(where: { $0.id == id }) {
+                      waiters.remove(at: index).continuation.resume(throwing: CancellationError())
+                  } else {
+                      // Not queued yet (enqueue still in flight) or already
+                      // granted; the former is caught in enqueue, the latter
+                      // by the isCancelled check in acquire. Bound the set.
+                      if cancelled.count > 1024 { cancelled.removeAll() }
+                      cancelled.insert(id)
+                  }
+              }
+          }
+          '''
+          p = root / img
+          s = p.read_text()
+          if "actor ImageLoadGate" in s:
+              raise SystemExit("PATCH FAILED ImagePipeline: gate already present")
+          p.write_text(s.rstrip("\n") + "\n" + gate)
+          print("appended ImageLoadGate")
+
+          # 2) Arabic normalizedName on the three catalog models: stored,
+          #    indexed, set in init, maintained at every sync rename site,
+          #    backfilled for existing rows in CatalogIndexBackfill.
+          models = [
+              ("Lume/Models/LiveStream.swift",
+               "        [\\.isHidden, \\.lastWatchedDate]\n    )\n"),
+              ("Lume/Models/Movie.swift",
+               "        [\\.categoryId, \\.isCategoryGroupPrimary]\n    )\n"),
+              ("Lume/Models/Series.swift",
+               "        [\\.categoryId, \\.isCategoryGroupPrimary]\n    )\n"),
+          ]
+          for rel, index_anchor in models:
+              patch(rel, index_anchor,
+                    index_anchor.replace("\n    )\n", ",\n        [\\.normalizedName]\n    )\n"))
+              patch(rel,
+                    "    var name: String\n",
+                    "    var name: String\n"
+                    "    /// Arabic-folded `name` for search (see ArabicSearchNormalizer).\n"
+                    "    /// Defaulted so existing stores lightweight-migrate; empty means\n"
+                    "    /// not backfilled yet, and search falls back to `name` meanwhile.\n"
+                    "    var normalizedName: String = \"\"\n")
+              patch(rel,
+                    "        self.name = name\n",
+                    "        self.name = name\n"
+                    "        self.normalizedName = ArabicSearchNormalizer.normalize(name)\n")
+
+          renames = [
+              ("Lume/Services/Sync/ContentSyncManager+Helpers.swift",
+               "if movie.name != name { movie.name = name }",
+               "if movie.name != name { movie.name = name; movie.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+Helpers.swift",
+               "if series.name != name { series.name = name }",
+               "if series.name != name { series.name = name; series.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+Helpers.swift",
+               "if stream.name != name { stream.name = name }",
+               "if stream.name != name { stream.name = name; stream.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+M3UFields.swift",
+               "if stream.name != entry.name { stream.name = entry.name }",
+               "if stream.name != entry.name { stream.name = entry.name; stream.normalizedName = ArabicSearchNormalizer.normalize(entry.name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+M3UFields.swift",
+               "if movie.name != entry.name { movie.name = entry.name }",
+               "if movie.name != entry.name { movie.name = entry.name; movie.normalizedName = ArabicSearchNormalizer.normalize(entry.name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+StalkerFields.swift",
+               "if movie.name != name { movie.name = name }",
+               "if movie.name != name { movie.name = name; movie.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+StalkerFields.swift",
+               "if series.name != name { series.name = name }",
+               "if series.name != name { series.name = name; series.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+StalkerFields.swift",
+               "if stream.name != name { stream.name = name }",
+               "if stream.name != name { stream.name = name; stream.normalizedName = ArabicSearchNormalizer.normalize(name) }"),
+              ("Lume/Services/Sync/ContentSyncManager+MediaServer.swift",
+               "            movie.name = name\n",
+               "            movie.name = name\n"
+               "            movie.normalizedName = ArabicSearchNormalizer.normalize(name)\n"),
+              ("Lume/Services/Sync/ContentSyncManager+MediaServerShows.swift",
+               "            series.name = name\n",
+               "            series.name = name\n"
+               "            series.normalizedName = ArabicSearchNormalizer.normalize(name)\n"),
+              ("Lume/Services/Sync/ContentSyncManager+Plex.swift",
+               "            movie.name = name\n",
+               "            movie.name = name\n"
+               "            movie.normalizedName = ArabicSearchNormalizer.normalize(name)\n"),
+              ("Lume/Services/Sync/ContentSyncManager+PlexShows.swift",
+               "            series.name = name\n",
+               "            series.name = name\n"
+               "            series.normalizedName = ArabicSearchNormalizer.normalize(name)\n"),
+          ]
+          for rel, old, new in renames:
+              patch(rel, old, new)
+
+          # Backfill: indexes for existing stores plus the one-time fill of
+          # empty normalizedName via replace() chains mirroring the Swift
+          # normalizer. Runs before the container opens; on the first launch
+          # after updating the column does not exist yet and is skipped, the
+          # next launch fills it. Search falls back to `name` meanwhile, so
+          # no re-sync of the catalog is ever forced.
+          backfill = "Lume/Models/CatalogIndexBackfill.swift"
+          patch(backfill,
+                "        Index(\n"
+                "            name: \"Z_Series_SwiftDataIndexOnBinarycategoryIdisCategoryGroupPrimary\",\n"
+                "            table: \"ZSERIES\",\n"
+                "            columns: [\"ZCATEGORYID\", \"ZISCATEGORYGROUPPRIMARY\"]\n"
+                "        )\n"
+                "    ]\n",
+                "        Index(\n"
+                "            name: \"Z_Series_SwiftDataIndexOnBinarycategoryIdisCategoryGroupPrimary\",\n"
+                "            table: \"ZSERIES\",\n"
+                "            columns: [\"ZCATEGORYID\", \"ZISCATEGORYGROUPPRIMARY\"]\n"
+                "        ),\n"
+                "        // Arabic-folded search name (see ArabicSearchNormalizer).\n"
+                "        Index(name: \"Z_LiveStream_SwiftDataIndexOnBinarynormalizedName\", table: \"ZLIVESTREAM\", columns: [\"ZNORMALIZEDNAME\"]),\n"
+                "        Index(name: \"Z_Movie_SwiftDataIndexOnBinarynormalizedName\", table: \"ZMOVIE\", columns: [\"ZNORMALIZEDNAME\"]),\n"
+                "        Index(name: \"Z_Series_SwiftDataIndexOnBinarynormalizedName\", table: \"ZSERIES\", columns: [\"ZNORMALIZEDNAME\"])\n"
+                "    ]\n")
+          patch(backfill,
+                "        for index in indexes where tableExists(index.table, in: database) {\n",
+                "        backfillNormalizedNames(in: database)\n"
+                "\n"
+                "        for index in indexes where tableExists(index.table, in: database) {\n")
+          fill = '''
+              /// Fills `ZNORMALIZEDNAME` where it is still empty, mirroring
+              /// `ArabicSearchNormalizer` with `replace()` chains. Only empty
+              /// rows are touched, so this is a one-time pass per catalog, not
+              /// a per-launch rewrite; rows renamed later are maintained by the
+              /// sync writers. Skipped until the column exists (the launch
+              /// after the schema migration adds it).
+              private static func backfillNormalizedNames(in database: OpaquePointer) {
+                  // أ إ آ ٱ -> ا, ة -> ه, ى -> ي, diacritics and tatweel dropped.
+                  let folds: [(String, String)] = [
+                      ("\\u{0623}", "\\u{0627}"), ("\\u{0625}", "\\u{0627}"),
+                      ("\\u{0622}", "\\u{0627}"), ("\\u{0671}", "\\u{0627}"),
+                      ("\\u{0629}", "\\u{0647}"), ("\\u{0649}", "\\u{064A}"),
+                      ("\\u{064B}", ""), ("\\u{064C}", ""), ("\\u{064D}", ""),
+                      ("\\u{064E}", ""), ("\\u{064F}", ""), ("\\u{0650}", ""),
+                      ("\\u{0651}", ""), ("\\u{0652}", ""), ("\\u{0670}", ""),
+                      ("\\u{0640}", "")
+                  ]
+                  for table in ["ZLIVESTREAM", "ZMOVIE", "ZSERIES"] where tableExists(table, in: database) {
+                      guard columnExists("ZNORMALIZEDNAME", in: table, database: database) else { continue }
+                      var expression = "lower(ZNAME)"
+                      for (from, to) in folds {
+                          expression = "replace(\\(expression), '\\(from)', '\\(to)')"
+                      }
+                      let sql = "UPDATE \\(table) SET ZNORMALIZEDNAME = \\(expression) "
+                          + "WHERE ZNORMALIZEDNAME IS NULL OR ZNORMALIZEDNAME = ''"
+                      if sqlite3_exec(database, sql, nil, nil, nil) != SQLITE_OK {
+                          let message = String(cString: sqlite3_errmsg(database))
+                          Logger.database.debug("Normalized-name backfill: \\(table, privacy: .public) skipped — \\(message, privacy: .public)")
+                      }
+                  }
+              }
+
+              private static func columnExists(_ column: String, in table: String, database: OpaquePointer) -> Bool {
+                  var statement: OpaquePointer?
+                  let sql = "SELECT 1 FROM pragma_table_info(?) WHERE name = ?"
+                  guard sqlite3_prepare_v2(database, sql, -1, &statement, nil) == SQLITE_OK else { return false }
+                  defer { sqlite3_finalize(statement) }
+                  let transient = unsafeBitCast(-1 as Int, to: sqlite3_destructor_type.self)
+                  sqlite3_bind_text(statement, 1, table, -1, transient)
+                  sqlite3_bind_text(statement, 2, column, -1, transient)
+                  return sqlite3_step(statement) == SQLITE_ROW
+              }
+          '''
+          patch(backfill,
+                "    /// Guards against running `CREATE INDEX` on a store from before a model\n",
+                fill + "\n    /// Guards against running `CREATE INDEX` on a store from before a model\n")
+
+          # Search predicates: match the folded name as well as the raw one,
+          # so Arabic spelling variants hit and un-backfilled rows still work.
+          search = "Lume/Views/SearchFetching.swift"
+          patch(search,
+                "import SwiftData\nimport SwiftUI\n",
+                "import Foundation\nimport SwiftData\nimport SwiftUI\n")
+          for model, var_name in [("Movie", "movie"), ("Series", "series"), ("LiveStream", "stream")]:
+              patch(search,
+                    f"nonisolated func search{model}Predicate(scope: SearchScope) -> Predicate<{model}> {{\n"
+                    "    let query = scope.query\n",
+                    f"nonisolated func search{model}Predicate(scope: SearchScope) -> Predicate<{model}> {{\n"
+                    "    let query = scope.query\n"
+                    "    let folded = ArabicSearchNormalizer.normalize(query)\n"
+                    "    let normalizedQuery = folded.isEmpty ? query : folded\n")
+              patch(search,
+                    f"            {var_name}.name.localizedStandardContains(query)\n"
+                    + ("                && stream.isHidden == false\n" if var_name == "stream" else "                && (!filtersCategories"),
+                    f"            ({var_name}.name.localizedStandardContains(query) || {var_name}.normalizedName.localizedStandardContains(normalizedQuery))\n"
+                    + ("                && stream.isHidden == false\n" if var_name == "stream" else "                && (!filtersCategories"))
+              patch(search,
+                    f"        {var_name}.name.localizedStandardContains(query)\n",
+                    f"        ({var_name}.name.localizedStandardContains(query) || {var_name}.normalizedName.localizedStandardContains(normalizedQuery))\n")
+
+          # 3) On-device timing: signpost names plus three call sites.
+          patch("Lume/Services/Diagnostics/PerformanceSignposts.swift",
+                "    // Home\n",
+                "    // JULL field timing (see JULLPerf): cold launch, search, category.\n"
+                "    static let jullColdLaunch = PerfSignpost(\"JULLColdLaunch\")\n"
+                "    static let jullSearch = PerfSignpost(\"JULLSearch\")\n"
+                "    static let jullCategoryOpen = PerfSignpost(\"JULLCategoryOpen\")\n"
+                "\n"
+                "    // Home\n")
+          patch(search,
+                "    static func fetch(container: ModelContainer, request: SearchRequest) -> SearchHits {\n"
+                "        let limit = request.limit\n",
+                "    static func fetch(container: ModelContainer, request: SearchRequest) -> SearchHits {\n"
+                "        let perfStart = CFAbsoluteTimeGetCurrent()\n"
+                "        defer { JULLPerf.log(\"search\", signpost: .jullSearch, since: perfStart) }\n"
+                "        let limit = request.limit\n")
+          patch("Lume/LumeApp.swift",
+                "    init() {\n"
+                "        // Before anything adds a key to `UserDefaults`, the session marker\n",
+                "    init() {\n"
+                "        JULLPerf.markLaunchStart()\n"
+                "        // Before anything adds a key to `UserDefaults`, the session marker\n")
+          patch("Lume/Views/MainTabView.swift",
+                "        .onChange(of: router.selectedTab) {\n"
+                "            ContentIndexingService.shared.noteUserInteraction()\n"
+                "        }\n",
+                "        .onChange(of: router.selectedTab) {\n"
+                "            ContentIndexingService.shared.noteUserInteraction()\n"
+                "        }\n"
+                "        .onAppear { JULLPerf.logColdLaunchOnce() }\n")
+          grid = "Lume/Views/Components/Library/CategoryContentGrid.swift"
+          patch(grid,
+                "import SwiftData\nimport SwiftUI\n",
+                "import Foundation\nimport SwiftData\nimport SwiftUI\n")
+          patch(grid,
+                "    @ViewBuilder let card: (Item) -> Card\n"
+                "\n"
+                "    private let columns = [GridItem(.adaptive(minimum: PosterCardMetrics.gridMinimum), spacing: PosterCardMetrics.gridSpacing)]\n",
+                "    @ViewBuilder let card: (Item) -> Card\n"
+                "    /// JULL field timing: grid creation to first appearance.\n"
+                "    private let openedAt = CFAbsoluteTimeGetCurrent()\n"
+                "\n"
+                "    private let columns = [GridItem(.adaptive(minimum: PosterCardMetrics.gridMinimum), spacing: PosterCardMetrics.gridSpacing)]\n")
+          patch(grid,
+                "        .browseActivity()\n",
+                "        .browseActivity()\n"
+                "        .onAppear {\n"
+                "            JULLPerf.log(\"category open\", signpost: .jullCategoryOpen, since: openedAt, detail: \"\\(items.count) items\")\n"
+                "        }\n")
+          print("JULL perf step applied")
           PYEOF
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
