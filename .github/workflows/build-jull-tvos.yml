@@ -2121,6 +2121,53 @@ jobs:
           print("JULL ratings visibility step applied")
           PYEOF4
 
+      # اختيار ذكي للمحرك: قناة HDR/Atmos معروفة قبل التشغيل (قياس سابق
+      # محفوظ أو وسم في اسم القناة) تبدأ بـAVPlayer حتى لا يضيع HDR وAtmos،
+      # وبقية قنوات IPTV تبدأ بـVLCKit. الاحتياط يتبع أولوية المستخدم،
+      # والمفتاح في إعدادات المحركات يوقف القاعدة.
+      - name: JULL smart engine selection for HDR and Atmos
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLSmartEngine.swift ]; then
+            echo "ERROR: patches/JULLSmartEngine.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLSmartEngine.swift Lume/Services/Player/JULLSmartEngine.swift
+          echo "JULLSmartEngine copied"
+          python3 - <<'PYEOF_SMART'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+          patch("Lume/Views/Player/FullScreenPlayerView.swift", [
+              ("        enginePriority = PlayerEnginePriority.playable(\n",
+               "        enginePriority = JULLSmartEngine.order(base: PlayerEnginePriority.playable(\n"),
+              ("            for: media\n        )\n",
+               "            for: media\n        ), media: media)\n"),
+              ("    private var priorityEngine: PlayerEngineKind {\n        guard enginePriority.indices.contains(engineAttempt) else { return .defaultValue }\n        return enginePriority[engineAttempt]\n    }",
+               "    private var priorityEngine: PlayerEngineKind {\n        // JULL: smart order is per active stream, so surfing to an\n        // HDR/Atmos channel re-promotes AVPlayer without reopening.\n        let order = JULLSmartEngine.order(base: enginePriority, media: activeMedia)\n        guard order.indices.contains(engineAttempt) else { return .defaultValue }\n        return order[engineAttempt]\n    }"),
+          ])
+          patch("Lume/Views/Settings/PlayerSettingsView.swift", [
+              ("        @AppStorage(PlayerSettings.enginePriorityKey) private var enginePriorityRaw = \"\"\n",
+               "        @AppStorage(PlayerSettings.enginePriorityKey) private var enginePriorityRaw = \"\"\n        @AppStorage(JULLSmartEngine.enabledKey) private var smartEngineEnabled = JULLSmartEngine.enabledDefault\n"),
+              ("                Section {\n                    ForEach(configurableEngines) { kind in",
+               "                Section {\n                    Toggle(\"اختيار ذكي للمحرك\", isOn: $smartEngineEnabled)\n                } footer: {\n                    Text(\"قناة HDR أو Dolby Atmos تبدأ بـAVPlayer حتى لا يضيعا، وبقية القنوات تبدأ بـVLCKit لأوسع توافق. إذا فشل الأول ينتقل للاحتياط في أولويتك.\")\n                }\n\n                Section {\n                    ForEach(configurableEngines) { kind in"),
+          ])
+          patch("Lume/Views/Settings/SettingsView.swift", [
+              ("        @AppStorage(PlayerSettings.enginePriorityKey) var enginePriorityRaw: String = \"\"\n",
+               "        @AppStorage(PlayerSettings.enginePriorityKey) var enginePriorityRaw: String = \"\"\n        @AppStorage(JULLSmartEngine.enabledKey) var smartEngineEnabled: Bool = JULLSmartEngine.enabledDefault\n"),
+          ])
+          patch("Lume/Views/Settings/SettingsView+TVPlayer.swift", [
+              ("                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"Options\")",
+               "                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"اختيار ذكي للمحرك\")\n                    TVOptionToggleRow(title: \"HDR وAtmos على AVPlayer\", isOn: $smartEngineEnabled)\n                    Text(\"قناة HDR أو Dolby Atmos تبدأ بـAVPlayer، وبقية القنوات بـVLCKit. الاحتياط يتبع أولويتك.\")\n                        .font(.system(size: 20))\n                        .foregroundStyle(.secondary)\n                        .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n                        .padding(.top, 6)\n                }\n\n                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"Options\")"),
+          ])
+          print("JULL smart engine step applied")
+          PYEOF_SMART
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
