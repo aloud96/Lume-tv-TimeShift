@@ -57,6 +57,22 @@ extension ExternalRating {
     /// TMDB vote average already shown in the hero (0…10), so the row
     /// never silently vanishes. Empty only when neither exists — the
     /// view then shows an honest unavailable note. No invented numbers.
+    /// Vote count under the score, Chillio-style (`354.7K votes`), only
+    /// when MDBList actually supplied one — never invented.
+    var jullVotesLabel: String? {
+        guard let votes, votes > 0 else { return nil }
+        let formatted: String
+        switch votes {
+        case 1_000_000...:
+            formatted = String(format: "%.1fM", Double(votes) / 1_000_000)
+        case 1_000...:
+            formatted = String(format: "%.1fK", Double(votes) / 1_000)
+        default:
+            formatted = "\(votes)"
+        }
+        return "\(formatted) صوت"
+    }
+
     static func jullDisplayRatings(external: [ExternalRating], localTMDB10: Double?) -> [ExternalRating] {
         if !external.isEmpty { return external }
         guard let localTMDB10, localTMDB10 > 0 else { return [] }
