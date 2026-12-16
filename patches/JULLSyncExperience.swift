@@ -19,6 +19,8 @@ struct JULLLiveSyncView: View {
     @Environment(\.modelContext) private var modelContext
     @State private var posters: [URL] = []
     @State private var tipIndex = 0
+    @State private var orbitMode = 0
+    @State private var orbitAngle = 0.0
 
     private static let tips = [
         "أيقونة المعلّق داخل شريط تحكم المشغّل: صورة من قناة وصوت معلّق عربي من أخرى.",
@@ -45,19 +47,38 @@ struct JULLLiveSyncView: View {
         }
         .task { await refreshPostersLoop() }
         .task { await rotateTips() }
+        .task { await spinOrbit() }
     }
 
     private var header: some View {
         VStack(spacing: 14) {
-            ZStack {
-                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 9)
-                    .foregroundStyle(.white)
-                progress.overallPercent
-                    .font(.title3.weight(.bold))
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
+            // Interactive ring: tap / Select cycles live stats, tips and
+            // posters orbiting the circle. Purely visual — sync itself
+            // is untouched and never slowed.
+            Button {
+                withAnimation(.spring(duration: 0.5)) {
+                    orbitMode = (orbitMode + 1) % 3
+                    tipIndex += 1
+                }
+            } label: {
+                ZStack {
+                    SyncProgressRing(fraction: progress.overallFraction, lineWidth: 9)
+                        .foregroundStyle(.white)
+                    progress.overallPercent
+                        .font(.title3.weight(.bold))
+                        .monospacedDigit()
+                        .contentTransition(.numericText())
+                    orbitChips
+                }
+                .frame(width: 230, height: 230)
+                .contentShape(Circle())
             }
-            .frame(width: 110, height: 110)
+            .buttonStyle(.plain)
+            .accessibilityLabel("دائرة تقدم المزامنة، اضغط لتبديل الإحصائيات والنصائح والبوسترات")
+
+            Text("اضغط الدائرة: إحصائيات حية · نصائح · بوسترات")
+                .font(.caption)
+                .foregroundStyle(.tertiary)
 
             Text("مزامنة مكتبتك")
                 .font(.title.weight(.bold))
@@ -70,6 +91,66 @@ struct JULLLiveSyncView: View {
                 .multilineTextAlignment(.center)
         }
     }
+
+
+    /// Small chips orbiting the progress ring, content by mode:
+    /// 0 live counters, 1 tips, 2 posters. Rotation is a slow visual
+    /// only; chips counter-rotate so text stays readable.
+    private var orbitChips: some View {
+        ZStack {
+            ForEach(0 ..< 4, id: \.self) { index in
+                orbitChip(index)
+                    .offset(x: 96 * cos(orbitAngle + Double(index) * .pi / 2),
+                            y: 96 * sin(orbitAngle + Double(index) * .pi / 2))
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    @ViewBuilder
+    private func orbitChip(_ index: Int) -> some View {
+        switch orbitMode {
+        case 2 where !posters.isEmpty:
+            CachedAsyncImage(url: posters[index % posters.count], maxPixelSize: 120) { phase in
+                switch phase {
+                case let .success(image):
+                    image.resizable().aspectRatio(contentMode: .fill)
+                default:
+                    Rectangle().fill(Color.gray.opacity(0.3))
+                }
+            }
+            .frame(width: 40, height: 58)
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        case 1:
+            Image(systemName: ["mic.fill", "timer", "magnifyingglass", "sparkles"][index])
+                .font(.caption.weight(.bold))
+                .padding(9)
+                .background(.white.opacity(0.14), in: Circle())
+        default:
+            let step = progress.steps.indices.contains(index) ? progress.steps[index] : nil
+            VStack(spacing: 1) {
+                Image(systemName: step?.systemImage ?? "arrow.triangle.2.circlepath")
+                    .font(.caption2.weight(.bold))
+                if let step, progress.state(for: step) == .completed {
+                    Image(systemName: "checkmark")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(.green)
+                }
+            }
+            .padding(9)
+            .background(.white.opacity(0.14), in: Circle())
+        }
+    }
+
+    private func spinOrbit() async {
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(50))
+            if Task.isCancelled { return }
+            orbitAngle += 0.006
+        }
+    }
+
+    private var header2: some View { EmptyView() }
 
     private var posterStrip: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -140,12 +221,18 @@ struct JULLLiveSyncView: View {
     }
 
     private var actions: some View {
-        Button(role: .destructive) {
+        VStack(spacing: 10) {
+            Text("المزامنة اليدوية من إعدادات الاشتراك متى بغيت، وهذه الشاشة لا تحبسك: تصفّح ما جاهز أو أوقفها بأمان ويبقى ما وصل.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            Button(role: .destructive) {
             queue?.stopRunning()
         } label: {
             Text("إيقاف المزامنة")
         }
-        .buttonStyle(.bordered)
+            .buttonStyle(.bordered)
+        }
     }
 
     // MARK: Live posters (real library rows, refreshed gently)
