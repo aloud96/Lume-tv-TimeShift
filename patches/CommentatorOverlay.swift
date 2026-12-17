@@ -111,7 +111,8 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         @ObservationIgnored let videoDrawable = CommentatorVideoDrawable()
     #endif
     @ObservationIgnored private var currentURL: URL?
-    @ObservationIgnored private var isExternalSource = false
+    private(set) var isExternalSource = false
+    @ObservationIgnored private var fallbackURL: URL?
     @ObservationIgnored private var delayTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var watchdogTask: Task<Void, Never>?
@@ -166,7 +167,19 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                   let url = self.currentURL else { return }
             self.watchdogTask = nil
             self.statusText = "جاري إعادة اتصال المعلّق…"
-            self.play(url: url)
+            // مصدر خارجي فشل بـhttps داخل VLCKit: جرّب http الأصلي
+            // مرة، والعكس، بدل تكرار نفس المسار الفاشل سبع مرات.
+            var nextURL = url
+            if self.isExternalSource, self.reconnectAttempt == 2,
+               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
+                parts.scheme = url.scheme?.lowercased() == "https" ? "http" : "https"
+                if let alternate = parts.url {
+                    self.fallbackURL = url
+                    self.currentURL = alternate
+                    nextURL = alternate
+                }
+            }
+            self.play(url: nextURL)
             if self.offsetSeconds > 0 {
                 self.scheduleResume(after: self.offsetSeconds)
             }
@@ -205,7 +218,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         currentURL = url
         isExternalSource = external
         offsetSeconds = initialOffset
-        videoArmed = showVideo
+        // مصدر خارجي صوتي فقط: لا PiP ولا فك ترميز صورة وهمية،
+        // فتسليح الصورة له كان يعلّق VLCKit ويظهر نافذة سوداء.
+        videoArmed = external ? false : showVideo
+        fallbackURL = nil
         measuredDelaySeconds = 0
         reconnectAttempt = 0
         statusText = "جاري الاتصال بالمعلّق…"
@@ -269,7 +285,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// المحفوظ: الإظهار داخل الاستوديو والإخفاء خارجه يتبعان
     /// التفضيل، وفرق التوقيت محفوظ عند أول تسليح.
     func armVideoForStudio() {
-        guard isActive, !videoArmed, let currentURL else { return }
+        guard isActive, !isExternalSource, !videoArmed, let currentURL else { return }
         videoArmed = true
         let remaining = pauseRemaining
         play(url: currentURL)
@@ -305,7 +321,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// فالتبديل يعيد تشغيل القناة من حافة البث المباشر ويصفّر
     /// فرق التوقيت — اضبط المزامنة بعد إظهار الصورة.
     func setShowVideo(_ show: Bool) {
-        guard show != showVideo else { return }
+        guard !isExternalSource, show != showVideo else { return }
         showVideo = show
         UserDefaults.standard.set(show, forKey: "jull.commentator.pipVisible.v1")
         // أول تفعيل فقط يعيد التشغيل لفك ترميز الصورة، مع إعادة
@@ -360,7 +376,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         player.stop()
         let media = VLCMedia(url: url)
         #if canImport(UIKit)
-            if videoArmed {
+            if videoArmed, !isExternalSource {
                 player.drawable = videoDrawable
             } else {
                 player.drawable = nil
@@ -369,6 +385,12 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         #else
             media.addOption(":no-video")
         #endif
+        if isExternalSource {
+            // Anis/FoX بث MPEG-TS صوتي بلا امتداد: صوت فقط صراحة،
+            // بلا ترجمة ولا مسار صورة ينتظره المشغّل.
+            media.addOption(":no-spu")
+            media.addOption(":demux=ts")
+        }
         // كاش أوسع (10 ثوانٍ) يمنح الإيقاف المؤقت للمزامنة هامشاً
         // أثبت، وجهاز عبدالرحمن 128GB يتحمله بسهولة.
         // المصادر الخارجية (Anis/FoX) روابط صوتية بتوكن: كاش أقصر
@@ -379,7 +401,6 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         media.addOption(":network-caching=\(cacheMs)")
         media.addOption(":live-caching=\(cacheMs)")
         media.addOption(":http-reconnect=1")
-        media.addOption(":http-continuous=1")
         media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
         player.media = media
         player.audio?.volume = Int32(volumePercent)
@@ -715,7 +736,7 @@ struct CommentatorOverlay: View {
         }
         #if canImport(UIKit)
             .overlay(alignment: showPanel ? .topLeading : pipAlignment) {
-                if controller.isActive, controller.videoArmed {
+                if controller.isActive, controller.videoArmed, !controller.isExternalSource {
                     VStack(alignment: .leading, spacing: 8) {
                         CommentatorVideoSurface(drawable: controller.videoDrawable)
                             .frame(width: pipWidth, height: pipWidth * 9 / 16)
@@ -824,6 +845,7 @@ struct CommentatorOverlay: View {
                         externalSection
                     }
                     .padding(.vertical, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                     .id("studioTop")
                 }
                 .onChange(of: controller.channelName) { _, name in
@@ -835,8 +857,8 @@ struct CommentatorOverlay: View {
         }
         .padding(36)
         #if os(tvOS)
-            .frame(maxWidth: 1728)
-            .frame(maxHeight: 540)
+            .frame(maxWidth: 1600)
+            .frame(maxHeight: 640)
         #else
             .frame(maxWidth: 640)
             .frame(maxHeight: 620)
@@ -879,6 +901,8 @@ struct CommentatorOverlay: View {
                           ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
                     .font(.headline)
                     .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             Text("الفرق المقاس فعلياً: \(String(format: "%.2f", controller.measuredDelaySeconds)) ث إيقاف حقيقي")
                 .font(.callout)
@@ -898,7 +922,7 @@ struct CommentatorOverlay: View {
                 .background(JULLAppleStyle.selectedFill, in: Capsule())
             }
             if picturePauseRemaining > 0 {
-                HStack(spacing: 14) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
                     Label(
                         "الصورة متوقفة للمزامنة: تعود خلال \(String(format: "%.1f", picturePauseRemaining)) ث",
                         systemImage: "pause.circle.fill"
@@ -918,13 +942,13 @@ struct CommentatorOverlay: View {
                     .lineLimit(2)
             }
 
-            HStack(spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
                 ForEach([-5.0, -1.0, -0.5, -0.25, 0.25, 0.5, 1.0, 5.0], id: \.self) { delta in
                     Button(String(format: "%+.1f ث", delta)) {
                         controller.shift(by: delta)
                         saveCurrentToMemory()
                     }
-                    .frame(minWidth: 118)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                 }
@@ -932,14 +956,14 @@ struct CommentatorOverlay: View {
                     controller.resync()
                     saveCurrentToMemory()
                 }
-                .frame(minWidth: 128)
+                .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
             }
             .font(.headline)
             .lineLimit(1)
 
-            HStack(spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
                 Text("إيقاف الصورة:")
                     .font(.headline)
                     .lineLimit(1)
@@ -947,52 +971,49 @@ struct CommentatorOverlay: View {
                     Button(String(format: "%.0f ث", seconds)) {
                         pausePicture(seconds: seconds)
                     }
-                    .frame(minWidth: 96)
+                    .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                     .disabled(picturePauseRemaining > 0)
                 }
-                Spacer()
                 Button("تطبيق المزامنة وإغلاق") {
                     saveCurrentToMemory()
                     showPanel = false
                 }
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 22)
+                                .padding(.horizontal, 22)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle(selected: true))
                 .focused($panelFocus, equals: .firstSync)
             }
             .font(.headline)
 
-            HStack(spacing: 14) {
+            if !controller.isExternalSource {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
                 #if canImport(UIKit)
                     Button(controller.showVideo ? "إخفاء صورة المعلّق" : "إظهار صورة المعلّق (PiP)") {
                         controller.setShowVideo(!controller.showVideo)
                     }
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 18)
+                                        .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                 #endif
-                Spacer()
             }
             .font(.headline)
+            }
 
-            HStack(spacing: 14) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
+                if !controller.isExternalSource {
                 #if canImport(UIKit)
                     Button("حجم PiP") { controller.cyclePipSize() }
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 18)
+                                                .padding(.horizontal, 18)
                         .padding(.vertical, 12)
                         .buttonStyle(CommentatorFocusButtonStyle())
                     Button("ركن PiP") { controller.cyclePipCorner() }
                         .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .padding(.horizontal, 18)
+                                                .padding(.horizontal, 18)
                         .padding(.vertical, 12)
                         .buttonStyle(CommentatorFocusButtonStyle())
                     Button("-0.05 ث") {
@@ -1000,8 +1021,7 @@ struct CommentatorOverlay: View {
                         saveCurrentToMemory()
                     }
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 18)
+                                        .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                     Button("+0.05 ث") {
@@ -1009,8 +1029,7 @@ struct CommentatorOverlay: View {
                         saveCurrentToMemory()
                     }
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 18)
+                                        .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                     Button("-0.1 ث") {
@@ -1018,8 +1037,7 @@ struct CommentatorOverlay: View {
                         saveCurrentToMemory()
                     }
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 18)
+                                        .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                     Button("+0.1 ث") {
@@ -1027,36 +1045,32 @@ struct CommentatorOverlay: View {
                         saveCurrentToMemory()
                     }
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
-                    .padding(.horizontal, 18)
+                                        .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
                 #endif
+                }
                 Button("صوت المعلّق: \(controller.volumePercent)٪") {
                     cycleCommentatorVolume()
                 }
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 18)
+                                .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
                 Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
                     cycleStadiumVolume()
                 }
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 18)
+                                .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
-                Spacer()
                 Button("إيقاف المعلّق", role: .destructive) {
                     saveCurrentToMemory()
                     controller.stop()
                     restoreStadiumVolume()
                 }
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-                .padding(.horizontal, 18)
+                                .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
             }
