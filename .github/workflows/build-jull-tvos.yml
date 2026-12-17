@@ -1957,14 +1957,14 @@ jobs:
           # Search includes upcoming programmes; tapping one plays its channel.
           patch("Lume/Views/SearchView.swift",
                 "                        } header: {\n"
-                "                            Text(\"\\(results.count) Results\")\n"
+                "                            Text(verbatim: \"\\(results.count) نتيجة\")\n"
                 "                        }\n"
                 "                    }\n"
                 "                }\n"
                 "            }\n"
                 "            .searchField(text: $searchText)\n",
                 "                        } header: {\n"
-                "                            Text(\"\\(results.count) Results\")\n"
+                "                            Text(verbatim: \"\\(results.count) نتيجة\")\n"
                 "                        }\n"
                 "                    }\n"
                 "                    JULLProgramSearchSection(query: debouncedSearchText, play: playChannel)\n"
