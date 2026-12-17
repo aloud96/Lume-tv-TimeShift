@@ -137,7 +137,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 self.player.audio?.isMuted = self.volumePercent == 0
             case .opening:
                 if self.pauseRemaining <= 0 { self.statusText = "جاري الاتصال بالمعلّق…" }
-            case .error, .stopped, .ended:
+            case .error, .stopped:
                 if self.pauseRemaining <= 0 {
                     self.isPlaying = false
                     self.scheduleReconnect()

@@ -11,6 +11,7 @@
 //
 
 import SwiftUI
+import SwiftData
 
 // MARK: - Score parsing & hero consistency
 
@@ -342,8 +343,10 @@ struct JULLHeroRatingsRow: View {
 // inside SeriesDetailView.swift the original fileprivate one still wins.
 
 extension SeriesDetailView {
-    @_disfavoredOverload
-    func toggleWatched(_ episode: Episode) {
+    // Distinct signature (defaulted second parameter) so this is an
+    // overload, not a redeclaration of the fileprivate original, while
+    // cross-file callers can still write toggleWatched(episode).
+    func toggleWatched(_ episode: Episode, jullCrossFile: Void = ()) {
         episode.setWatched(!episode.isWatched)
         WatchedTrackers.sync(episode: episode, watched: episode.isWatched)
         try? modelContext.save()
