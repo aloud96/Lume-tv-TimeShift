@@ -43,6 +43,9 @@ struct JULLPersonView: View {
     let person: JULLPersonRef
 
     @Query private var castRows: [CastMember]
+    @Environment(\.modelContext) private var modelContext
+    @State private var extraMovies: [Movie] = []
+    @State private var extraSeries: [Series] = []
     @State private var bio: JULLPersonBio?
     @State private var sort: JULLPersonSort = .newest
 
@@ -62,7 +65,7 @@ struct JULLPersonView: View {
 
     private var movies: [Movie] {
         var best: [String: Movie] = [:]
-        for movie in castRows.compactMap(\.movie) {
+        for movie in castRows.compactMap(\.movie) + extraMovies {
             let key = movie.tmdbId.map { "tmdb-\($0)" } ?? movie.titleGroupKey ?? movie.id
             if let existing = best[key] {
                 if copyScore(movie) > copyScore(existing) { best[key] = movie }
@@ -76,7 +79,7 @@ struct JULLPersonView: View {
 
     private var seriesList: [Series] {
         var best: [String: Series] = [:]
-        for series in castRows.compactMap(\.series) {
+        for series in castRows.compactMap(\.series) + extraSeries {
             let key = series.tmdbId.map { "tmdb-\($0)" } ?? series.titleGroupKey ?? series.id
             if let existing = best[key] {
                 if series.isCategoryGroupPrimary, !existing.isCategoryGroupPrimary {
@@ -166,7 +169,7 @@ struct JULLPersonView: View {
         #endif
         .navigationDestination(for: Movie.self) { MovieDetailView(movie: $0) }
         .navigationDestination(for: Series.self) { SeriesDetailView(series: $0) }
-        .task(id: person.tmdbPersonId) { await loadBio() }
+        .task(id: person.tmdbPersonId) { await loadBio(); await loadAllWorks() }
     }
 
     private var header: some View {
@@ -274,6 +277,46 @@ struct JULLPersonView: View {
             .frame(height: 4)
             .padding(.horizontal, 8)
             .padding(.bottom, 64)
+        }
+    }
+
+    // MARK: All works in the library (name search + TMDB credits match)
+
+    private struct JULLCredits: Decodable {
+        struct Item: Decodable { let id: Int; let mediaType: String?
+            enum CodingKeys: String, CodingKey { case id; case mediaType = "media_type" } }
+        let cast: [Item]
+    }
+
+    private func loadAllWorks() async {
+        let name = person.name
+        // 1) Provider cast strings already in the library.
+        let movieDescriptor = FetchDescriptor<Movie>(
+            predicate: #Predicate { $0.actors?.localizedStandardContains(name) == true })
+        let seriesDescriptor = FetchDescriptor<Series>(
+            predicate: #Predicate { $0.cast?.localizedStandardContains(name) == true })
+        extraMovies = (try? modelContext.fetch(movieDescriptor)) ?? []
+        extraSeries = (try? modelContext.fetch(seriesDescriptor)) ?? []
+        // 2) TMDB combined credits matched by TMDB id (Arabic names preferred).
+        guard person.tmdbPersonId > 0,
+              let token = JULLAPIKeys.resolved(for: "TMDBAccessToken"),
+              let url = URL(string: "https://api.themoviedb.org/3/person/\(person.tmdbPersonId)/combined_credits?language=ar-SA")
+        else { return }
+        var request = URLRequest(url: url)
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let credits = try? JSONDecoder().decode(JULLCredits.self, from: data)
+        else { return }
+        let movieIds = credits.cast.filter { $0.mediaType == "movie" }.map(\.id)
+        let tvIds = credits.cast.filter { $0.mediaType == "tv" }.map(\.id)
+        if !movieIds.isEmpty {
+            let d = FetchDescriptor<Movie>(predicate: #Predicate { movieIds.contains($0.tmdbId ?? -1) })
+            extraMovies += (try? modelContext.fetch(d)) ?? []
+        }
+        if !tvIds.isEmpty {
+            let d = FetchDescriptor<Series>(predicate: #Predicate { tvIds.contains($0.tmdbId ?? -1) })
+            extraSeries += (try? modelContext.fetch(d)) ?? []
         }
     }
 
