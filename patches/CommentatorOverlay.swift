@@ -1110,7 +1110,7 @@ struct CommentatorOverlay: View {
 
     private var recentsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            sectionHeader("أخيراً", "ضغطة واحدة وتُستعاد المزامنة والصوت", systemImage: "clock.arrow.circlepath")
+            sectionHeader("اقتران مقترح — أخيراً", "ضغطة واحدة: معلّقك العربي الأخير مع فرقه وصوته المحفوظين", systemImage: "clock.arrow.circlepath")
             LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(recents.enumerated()), id: \.element.id) { index, entry in
                     Button { pickRecent(entry) } label: {

@@ -64,10 +64,17 @@ struct JULLLiveSyncView: View {
                 ZStack {
                     SyncProgressRing(fraction: progress.overallFraction, lineWidth: 9)
                         .foregroundStyle(.white)
-                    progress.overallPercent
-                        .font(.title3.weight(.bold))
-                        .monospacedDigit()
-                        .contentTransition(.numericText())
+                    VStack(spacing: 6) {
+                        progress.overallPercent
+                            .font(.title3.weight(.bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                        Text("اربط الحزام جالسين نقلع ⚡️")
+                            .font(.caption.weight(.semibold))
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.horizontal, 34)
+                    }
                     orbitChips
                 }
                 .frame(width: 230, height: 230)

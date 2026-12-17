@@ -80,8 +80,6 @@ struct APIKeysSettingsView: View {
     private static let fields: [APIKeyField] = [
         APIKeyField(infoKey: "TMDBAccessToken", title: "TMDB Access Token", hint: "بيانات الأفلام والصور والمقاطع الدعائية"),
         APIKeyField(infoKey: "MDBListAPIKey", title: "MDBList API Key", hint: "تقييمات IMDb وRotten Tomatoes وTrakt وغيرها"),
-        APIKeyField(infoKey: "TraktClientID", title: "Trakt Client ID", hint: "لربط حساب Trakt الرسمي"),
-        APIKeyField(infoKey: "TraktClientSecret", title: "Trakt Client Secret", hint: "اختياري، التطبيقات الجديدة لا تحتاجه"),
         APIKeyField(infoKey: "SimklClientID", title: "Simkl Client ID", hint: "مزامنة Simkl"),
         APIKeyField(infoKey: "SimklClientSecret", title: "Simkl Client Secret", hint: "اختياري، لمزامنة Simkl"),
         APIKeyField(infoKey: "MDBListClientID", title: "MDBList Client ID", hint: "مزامنة MDBList وقائمة المشاهدة"),
