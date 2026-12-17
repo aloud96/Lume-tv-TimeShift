@@ -333,3 +333,19 @@ struct JULLHeroRatingsRow: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+// MARK: - Series watched toggle (cross-file)
+//
+// SeriesDetailView.toggleWatched(_:) lives in a private extension, so the
+// iOS play-arrangement button in SeriesDetailView+Sources.swift cannot see
+// it. This internal, disfavoured overload replicates it for other files;
+// inside SeriesDetailView.swift the original fileprivate one still wins.
+
+extension SeriesDetailView {
+    @_disfavoredOverload
+    func toggleWatched(_ episode: Episode) {
+        episode.setWatched(!episode.isWatched)
+        WatchedTrackers.sync(episode: episode, watched: episode.isWatched)
+        try? modelContext.save()
+    }
+}
