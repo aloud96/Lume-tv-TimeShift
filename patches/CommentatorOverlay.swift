@@ -612,17 +612,17 @@ private struct CommentatorFocusButtonStyle: ButtonStyle {
             .foregroundStyle(isFocused ? Color.black : Color.white)
             .background(
                 isFocused ? Color.white : (selected ? JULLAppleStyle.selectedFill : JULLAppleStyle.chipFill),
-                in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 20, style: .continuous)
             )
             .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                RoundedRectangle(cornerRadius: 20, style: .continuous)
                     .strokeBorder(
                         isFocused ? Color.white : (selected ? Color.white.opacity(0.45) : JULLAppleStyle.chipBorder),
                         lineWidth: 1
                     )
             }
             .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 6)
-            .scaleEffect(isFocused ? 1.03 : 1.0)
+            .scaleEffect(isFocused ? 1.02 : 1.0)
             .animation(.easeOut(duration: 0.15), value: isFocused)
     }
 }
@@ -683,6 +683,85 @@ struct CommentatorOverlay: View {
     private enum PanelFocus: Hashable { case close, firstSync, firstQuick, firstRecent, firstChannel }
     @FocusState private var panelFocus: PanelFocus?
     @State private var chrome = CommentatorChromeState.shared
+
+
+    /// اسم نظيف للعرض فقط: يحذف بادئات المزوّد مثل ### وF: وTR|
+    /// دون لمس الاسم الأصلي في قاعدة البيانات أو البحث أو الذاكرة.
+    private func cleanDisplayName(_ raw: String) -> String {
+        var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        name = name.replacingOccurrences(of: "#", with: " ")
+        // بادئات قصيرة متكررة مثل F: أو TR| أو AR -
+        name = name.trimmingCharacters(in: .whitespaces)
+        while let range = name.range(of: #"^[A-Za-z]{1,3}\s*[:|\-]\s*"#, options: .regularExpression) {
+            name.removeSubrange(range)
+            name = name.trimmingCharacters(in: .whitespaces)
+        }
+        name = name.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
+        name = name.trimmingCharacters(in: CharacterSet(charactersIn: " |-_•"))
+        return name.isEmpty ? raw : name
+    }
+
+    /// عنوان قسم بهوية JULL: أيقونة في بلاطة هادئة وعنوان وشرح قصير.
+    private func sectionHeader(_ title: String, _ subtitle: String, systemImage: String) -> some View {
+        HStack(spacing: 16) {
+            Image(systemName: systemImage)
+                .font(.title3).bold()
+                .frame(width: 52, height: 52)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.title3).bold().lineLimit(1)
+                Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+        }
+    }
+
+    /// منزلق صوت بصري مع زري ناقص/زائد واضحين للريموت، بلا تداخل.
+    private func volumeRow(title: String, systemImage: String, percent: Int,
+                           minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
+        #if os(iOS)
+            let labelWidth: CGFloat = 150
+        #else
+            let labelWidth: CGFloat = 230
+        #endif
+        return HStack(spacing: 18) {
+            Label(title, systemImage: systemImage)
+                .font(.headline).lineLimit(1)
+                .frame(width: labelWidth, alignment: .leading)
+            Button { minus() } label: {
+                Image(systemName: "minus").font(.headline).bold()
+                    .frame(width: 64, height: 52)
+            }
+            .buttonStyle(CommentatorFocusButtonStyle())
+            GeometryReader { geo in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.white.opacity(0.16))
+                    Capsule().fill(Color.white.opacity(0.9))
+                        .frame(width: geo.size.width * CGFloat(min(max(percent, 0), 100)) / 100)
+                }
+            }
+            .frame(height: 10)
+            Button { plus() } label: {
+                Image(systemName: "plus").font(.headline).bold()
+                    .frame(width: 64, height: 52)
+            }
+            .buttonStyle(CommentatorFocusButtonStyle())
+            Text("\(percent)٪")
+                .font(.headline).monospacedDigit().lineLimit(1)
+                .frame(width: 76, alignment: .trailing)
+        }
+        .padding(.horizontal, 20).padding(.vertical, 12)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    private func syncButton(_ title: String, selected: Bool = false,
+                            action: @escaping () -> Void) -> some View {
+        Button(title, action: action)
+            .font(.headline).lineLimit(1)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 14)
+            .buttonStyle(CommentatorFocusButtonStyle(selected: selected))
+    }
 
     var body: some View {
         // زر المعلّق أسفل الشاشة ضمن منطقة التحكم، لا مقترحاً في الأعلى:
@@ -829,15 +908,15 @@ struct CommentatorOverlay: View {
 
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
-                    VStack(alignment: .leading, spacing: 34) {
+                    VStack(alignment: .leading, spacing: 36) {
                         if controller.isActive {
                             activeSection
                         }
-                        if !quickChannels.isEmpty {
-                            quickSection
-                        }
                         if !recents.isEmpty {
                             recentsSection
+                        }
+                        if !quickChannels.isEmpty {
+                            quickSection
                         }
                         searchSection
                         browseSection
@@ -858,7 +937,7 @@ struct CommentatorOverlay: View {
         .padding(36)
         #if os(tvOS)
             .frame(maxWidth: 1600)
-            .frame(maxHeight: 640)
+            .frame(maxHeight: 720)
         #else
             .frame(maxWidth: 640)
             .frame(maxHeight: 620)
@@ -884,271 +963,186 @@ struct CommentatorOverlay: View {
             // التركيز يبدأ على أول اختيار فعلي، لا زر الإغلاق في الزاوية.
             if controller.isActive {
                 panelFocus = .firstSync
+            } else if !recents.isEmpty {
+                panelFocus = .firstRecent
             } else if !quickChannels.isEmpty {
                 panelFocus = .firstQuick
             } else {
-                panelFocus = recents.isEmpty ? .firstChannel : .firstRecent
+                panelFocus = .firstChannel
             }
         }
     }
 
     private var activeSection: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("القناة الصوتية: \(controller.channelName ?? "")  •  فرق التوقيت: \(String(format: "%+.2f", controller.offsetSeconds)) ث")
-            if !controller.statusText.isEmpty {
-                Label(controller.statusText,
-                      systemImage: controller.reconnectAttempt > 0
-                          ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
-                    .font(.headline)
-                    .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 20) {
+            sectionHeader("المعلّق الحالي", "المزامنة والصوت أثناء المشاهدة", systemImage: "waveform")
+            HStack(spacing: 18) {
+                Image(systemName: controller.isExternalSource ? "antenna.radiowaves.left.and.right" : "tv")
+                    .font(.title2)
+                    .frame(width: 76, height: 60)
+                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(cleanDisplayName(controller.channelName ?? ""))
+                        .font(.title3.weight(.semibold)).lineLimit(2)
+                    if !controller.statusText.isEmpty {
+                        Label(controller.statusText,
+                              systemImage: controller.reconnectAttempt > 0
+                                  ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer()
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(String(format: "%+.2f ث", controller.offsetSeconds))
+                        .font(.title3).bold().monospacedDigit().lineLimit(1)
+                    Text("فرق مقاس \(String(format: "%.2f", controller.measuredDelaySeconds)) ث")
+                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
-            Text("الفرق المقاس فعلياً: \(String(format: "%.2f", controller.measuredDelaySeconds)) ث إيقاف حقيقي")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
+            .padding(20)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
             if controller.pauseRemaining > 0 {
-                Label(
-                    "المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث",
-                    systemImage: "timer"
-                )
-                .font(.headline)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .background(JULLAppleStyle.selectedFill, in: Capsule())
+                Label("المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث",
+                      systemImage: "timer")
+                    .font(.headline).lineLimit(1)
+                    .padding(.horizontal, 18).padding(.vertical, 12)
+                    .background(JULLAppleStyle.selectedFill, in: Capsule())
             }
             if picturePauseRemaining > 0 {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
-                    Label(
-                        "الصورة متوقفة للمزامنة: تعود خلال \(String(format: "%.1f", picturePauseRemaining)) ث",
-                        systemImage: "pause.circle.fill"
-                    )
-                    .font(.headline)
-                    Button("استئناف الصورة الآن") { cancelPicturePause(resume: true) }
-                        .font(.headline)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .buttonStyle(CommentatorFocusButtonStyle())
+                HStack(spacing: 16) {
+                    Label("الصورة متوقفة: تعود خلال \(String(format: "%.1f", picturePauseRemaining)) ث",
+                          systemImage: "pause.circle.fill")
+                        .font(.headline).lineLimit(1)
+                    Spacer()
+                    syncButton("استئناف الصورة الآن") { cancelPicturePause(resume: true) }
+                        .frame(width: 280)
                 }
             }
             if let picturePauseMessage {
-                Text(picturePauseMessage)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
+                Text(picturePauseMessage).font(.callout).foregroundStyle(.secondary).lineLimit(2)
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
-                ForEach([-5.0, -1.0, -0.5, -0.25, 0.25, 0.5, 1.0, 5.0], id: \.self) { delta in
-                    Button(String(format: "%+.1f ث", delta)) {
-                        controller.shift(by: delta)
-                        saveCurrentToMemory()
+            Text("ضبط فرق التوقيت").font(.headline).lineLimit(1)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 5), spacing: 14) {
+                ForEach([-5.0, -1.0, -0.5, -0.25, -0.1], id: \.self) { delta in
+                    syncButton(String(format: "%+.2f ث", delta)) {
+                        controller.shift(by: delta); saveCurrentToMemory()
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
                 }
-                Button("تصفير") {
-                    controller.resync()
-                    saveCurrentToMemory()
+                ForEach([0.1, 0.25, 0.5, 1.0, 5.0], id: \.self) { delta in
+                    syncButton(String(format: "%+.2f ث", delta)) {
+                        controller.shift(by: delta); saveCurrentToMemory()
+                    }
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
-                .buttonStyle(CommentatorFocusButtonStyle())
+                syncButton("-0.05 ث") { controller.shift(by: -0.05); saveCurrentToMemory() }
+                syncButton("+0.05 ث") { controller.shift(by: 0.05); saveCurrentToMemory() }
+                syncButton("تصفير الفرق") { controller.resync(); saveCurrentToMemory() }
             }
-            .font(.headline)
-            .lineLimit(1)
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
-                Text("إيقاف الصورة:")
-                    .font(.headline)
-                    .lineLimit(1)
+            Text("إيقاف الصورة للمزامنة").font(.headline).lineLimit(1)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
                 ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { seconds in
-                    Button(String(format: "%.0f ث", seconds)) {
-                        pausePicture(seconds: seconds)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                    .disabled(picturePauseRemaining > 0)
+                    syncButton(String(format: "%.0f ث", seconds)) { pausePicture(seconds: seconds) }
+                        .disabled(picturePauseRemaining > 0)
                 }
-                Button("تطبيق المزامنة وإغلاق") {
-                    saveCurrentToMemory()
-                    showPanel = false
-                }
-                .lineLimit(1)
-                                .padding(.horizontal, 22)
-                .padding(.vertical, 12)
-                .buttonStyle(CommentatorFocusButtonStyle(selected: true))
-                .focused($panelFocus, equals: .firstSync)
             }
-            .font(.headline)
+
+            volumeRow(title: "صوت المعلّق", systemImage: "mic.fill",
+                      percent: controller.volumePercent,
+                      minus: { stepCommentatorVolume(-10) },
+                      plus: { stepCommentatorVolume(10) })
+            volumeRow(title: "صوت الجمهور", systemImage: "person.3.fill",
+                      percent: Int(stadiumLevel * 100),
+                      minus: { stepStadiumVolume(-0.1) },
+                      plus: { stepStadiumVolume(0.1) })
 
             if !controller.isExternalSource {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
-                #if canImport(UIKit)
-                    Button(controller.showVideo ? "إخفاء صورة المعلّق" : "إظهار صورة المعلّق (PiP)") {
-                        controller.setShowVideo(!controller.showVideo)
-                    }
-                    .lineLimit(1)
-                                        .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                #endif
-            }
-            .font(.headline)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                    #if canImport(UIKit)
+                        syncButton(controller.showVideo ? "إخفاء PiP" : "إظهار PiP") {
+                            controller.setShowVideo(!controller.showVideo)
+                        }
+                        syncButton("حجم PiP") { controller.cyclePipSize() }
+                        syncButton("ركن PiP") { controller.cyclePipCorner() }
+                    #endif
+                }
             }
 
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 14)], alignment: .leading, spacing: 14) {
-                if !controller.isExternalSource {
-                #if canImport(UIKit)
-                    Button("حجم PiP") { controller.cyclePipSize() }
-                        .lineLimit(1)
-                                                .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .buttonStyle(CommentatorFocusButtonStyle())
-                    Button("ركن PiP") { controller.cyclePipCorner() }
-                        .lineLimit(1)
-                                                .padding(.horizontal, 18)
-                        .padding(.vertical, 12)
-                        .buttonStyle(CommentatorFocusButtonStyle())
-                    Button("-0.05 ث") {
-                        controller.shift(by: -0.05)
-                        saveCurrentToMemory()
-                    }
-                    .lineLimit(1)
-                                        .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                    Button("+0.05 ث") {
-                        controller.shift(by: 0.05)
-                        saveCurrentToMemory()
-                    }
-                    .lineLimit(1)
-                                        .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                    Button("-0.1 ث") {
-                        controller.shift(by: -0.1)
-                        saveCurrentToMemory()
-                    }
-                    .lineLimit(1)
-                                        .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                    Button("+0.1 ث") {
-                        controller.shift(by: 0.1)
-                        saveCurrentToMemory()
-                    }
-                    .lineLimit(1)
-                                        .padding(.horizontal, 18)
-                    .padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                #endif
-                }
-                Button("المعلّق −") { stepCommentatorVolume(-10) }
-                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                Text("صوت المعلّق \(controller.volumePercent)٪").lineLimit(1)
-                Button("المعلّق +") { stepCommentatorVolume(10) }
-                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                Button("الجمهور −") { stepStadiumVolume(-0.1) }
-                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                Text("صوت الجمهور \(Int(stadiumLevel * 100))٪").lineLimit(1)
-                Button("الجمهور +") { stepStadiumVolume(0.1) }
-                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
-                    .buttonStyle(CommentatorFocusButtonStyle())
-                Button("متوازن") {
+            HStack(spacing: 14) {
+                syncButton("متوازن") {
                     controller.setVolume(percent: 100)
                     stadiumLevel = 0.15
                     playerVolume?.setLevel(stadiumLevel)
                     saveCurrentToMemory()
                 }
-                .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
-                .buttonStyle(CommentatorFocusButtonStyle())
-                Button("إيقاف المعلّق", role: .destructive) {
-                    saveCurrentToMemory()
-                    controller.stop()
-                    restoreStadiumVolume()
+                Button("تطبيق المزامنة وإغلاق") {
+                    saveCurrentToMemory(); showPanel = false
                 }
-                .lineLimit(1)
-                                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .buttonStyle(CommentatorFocusButtonStyle())
+                .font(.headline).lineLimit(1)
+                .frame(maxWidth: .infinity).padding(.vertical, 14)
+                .buttonStyle(CommentatorFocusButtonStyle(selected: true))
+                .focused($panelFocus, equals: .firstSync)
+                syncButton("إيقاف المعلّق") {
+                    saveCurrentToMemory(); controller.stop(); restoreStadiumVolume()
+                }
             }
-            .font(.headline)
         }
     }
 
-    /// قنوات عربية سريعة من اشتراك عبدالرحمن نفسه، بضغطة واحدة
-    /// ويبقى الاستوديو مفتوحاً للمزامنة فوراً.
+    /// قنوات عربية سريعة من اشتراك عبدالرحمن نفسه، صفوف واسعة
+    /// بأسماء كاملة نظيفة، ويبقى الاستوديو مفتوحاً للمزامنة فوراً.
     private var quickSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("قنوات عربية سريعة", systemImage: "bolt.fill")
-                .font(.title3).bold()
-                .lineLimit(1)
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("قنوات عربية سريعة", "اختيار بضغطة واحدة من اشتراكك", systemImage: "bolt.fill")
+            LazyVStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(quickChannels.enumerated()), id: \.element.id) { index, stream in
-                    Button {
-                        pick(stream)
-                    } label: {
-                        Text(stream.name)
-                            .font(.headline)
-                            .lineLimit(1)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 16)
-                    }
-                    .buttonStyle(CommentatorFocusButtonStyle(
-                        selected: controller.channelName == stream.name
-                    ))
-                    .focused($panelFocus, equals: index == 0 ? .firstQuick : nil)
+                    Button { pick(stream) } label: { channelRow(stream) }
+                        .buttonStyle(CommentatorFocusButtonStyle(
+                            selected: controller.channelName == stream.name))
+                        .focused($panelFocus, equals: index == 0 ? .firstQuick : nil)
                 }
             }
         }
     }
 
     private var recentsSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label("أخيراً — ضغطة واحدة وتُستعاد المزامنة", systemImage: "clock.arrow.circlepath")
-                .font(.title3).bold()
-                .lineLimit(1)
-            // صفوف عمودية بعرض كامل: النزول بالريموت يمر عليها واحداً واحداً
-            // دون تمرير أفقي يسرق الاتجاهات.
-            ForEach(Array(recents.enumerated()), id: \.element.id) { index, entry in
-                Button {
-                    pickRecent(entry)
-                } label: {
-                    HStack(spacing: 16) {
-                        Image(systemName: "play.circle.fill")
-                        Text(entry.name)
-                            .font(.title3)
-                            .lineLimit(1)
-                        Spacer()
-                        Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • ملعب \(Int(entry.stadiumLevel * 100))٪")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+        VStack(alignment: .leading, spacing: 14) {
+            sectionHeader("أخيراً", "ضغطة واحدة وتُستعاد المزامنة والصوت", systemImage: "clock.arrow.circlepath")
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(Array(recents.enumerated()), id: \.element.id) { index, entry in
+                    Button { pickRecent(entry) } label: {
+                        HStack(spacing: 20) {
+                            Image(systemName: "play.circle.fill")
+                                .font(.title2)
+                                .frame(width: 88, height: 56)
+                                .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(cleanDisplayName(entry.name))
+                                    .font(.title3.weight(.semibold)).lineLimit(2)
+                                Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • جمهور \(Int(entry.stadiumLevel * 100))٪")
+                                    .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                            Spacer()
+                            if controller.channelName == entry.name {
+                                Image(systemName: "waveform").foregroundStyle(.green)
+                            }
+                        }
+                        .padding(.horizontal, 22).padding(.vertical, 16)
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.vertical, 14)
+                    .buttonStyle(CommentatorFocusButtonStyle(
+                        selected: controller.channelName == entry.name))
+                    .focused($panelFocus, equals: index == 0 ? .firstRecent : nil)
                 }
-                .buttonStyle(CommentatorFocusButtonStyle())
-                .focused($panelFocus, equals: index == 0 ? .firstRecent : nil)
             }
         }
     }
 
     private var stadiumSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("أجواء الملعب")
-                .font(.title3).bold()
-                .lineLimit(1)
+            sectionHeader("أجواء الملعب", "مستوى صوت الجمهور مع المعلّق", systemImage: "person.3.fill")
             HStack(spacing: 14) {
                 ForEach([(label: "صامت", level: Float(0)), (label: "أجواء خفيفة", level: Float(0.15)), (label: "متوازن", level: Float(0.5)), (label: "كامل", level: Float(1.0))], id: \.label) { preset in
                     Button {
@@ -1197,7 +1191,7 @@ struct CommentatorOverlay: View {
             .frame(width: 88, height: 56)
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(stream.name).font(.title3.weight(.semibold)).lineLimit(2)
+                Text(cleanDisplayName(stream.name)).font(.title3.weight(.semibold)).lineLimit(2)
                 if controller.channelName == stream.name {
                     Text(controller.statusText.isEmpty ? "المعلّق الحالي" : controller.statusText)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -1213,14 +1207,13 @@ struct CommentatorOverlay: View {
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 16)
+        .frame(minHeight: 88)
     }
 
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Text("بحث في قنواتي")
-                    .font(.title3).bold()
-                    .lineLimit(1)
+                sectionHeader("بحث في قنواتي", "كل قنوات اشتراكك بالاسم", systemImage: "magnifyingglass")
                 Spacer()
                 // حقل البحث خلف زر حتى لا يلتقط التركيز في طريق التنقل.
                 Button(showSearchField ? "إخفاء البحث" : "بحث بالاسم") {
@@ -1284,8 +1277,7 @@ struct CommentatorOverlay: View {
     private var browseSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 16) {
-                Label("مجلداتي", systemImage: "folder.fill")
-                    .font(.title3).bold().lineLimit(1)
+                sectionHeader("مجلداتي", "تصفح مجلدات قنواتك على راحتك", systemImage: "folder.fill")
                 Spacer()
                 Button(showBrowse ? "إخفاء المجلدات" : "فتح المجلدات") {
                     showBrowse.toggle()
@@ -1302,7 +1294,7 @@ struct CommentatorOverlay: View {
                             .font(.headline).lineLimit(1)
                             .padding(.horizontal, 18).padding(.vertical, 12)
                             .buttonStyle(CommentatorFocusButtonStyle())
-                        Text("\(category.name): عرض \(categoryChannels.count) من \(categoryTotal) قناة")
+                        Text("\(cleanDisplayName(category.name)): عرض \(categoryChannels.count) من \(categoryTotal) قناة")
                             .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
                     LazyVStack(alignment: .leading, spacing: 10) {
@@ -1340,7 +1332,7 @@ struct CommentatorOverlay: View {
                             } label: {
                                 HStack(spacing: 16) {
                                     Image(systemName: "folder")
-                                    Text(category.name).font(.title3).lineLimit(1)
+                                    Text(cleanDisplayName(category.name)).font(.title3).lineLimit(2)
                                     Spacer()
                                 }
                                 .padding(.horizontal, 18).padding(.vertical, 14)
@@ -1376,9 +1368,7 @@ struct CommentatorOverlay: View {
 
     private var externalSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label("مصادر صوتية خارجية", systemImage: "antenna.radiowaves.left.and.right")
-                .font(.title3).bold()
-                .lineLimit(1)
+            sectionHeader("مصادر صوتية خارجية", "مصادر تضيفها بنفسك مثل Anis", systemImage: "antenna.radiowaves.left.and.right")
             Text("الصق رابط صوتية من خدمتك، أو نص ملف cfg/M3U، وسيظهر هنا للاختيار كمعلّق.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -1404,9 +1394,9 @@ struct CommentatorOverlay: View {
                                 HStack(spacing: 14) {
                                     Image(systemName: "play.circle.fill")
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(source.name)
-                                            .font(.title3)
-                                            .lineLimit(1)
+                                        Text(cleanDisplayName(source.name))
+                                            .font(.title3.weight(.semibold))
+                                            .lineLimit(2)
                                         if let status = sourceStatus[source.id] {
                                             Text(status)
                                                 .font(.callout)
