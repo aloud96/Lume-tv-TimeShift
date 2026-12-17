@@ -1050,19 +1050,27 @@ struct CommentatorOverlay: View {
                     .buttonStyle(CommentatorFocusButtonStyle())
                 #endif
                 }
-                Button("صوت المعلّق: \(controller.volumePercent)٪") {
-                    cycleCommentatorVolume()
+                Button("المعلّق −") { stepCommentatorVolume(-10) }
+                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                Text("صوت المعلّق \(controller.volumePercent)٪").lineLimit(1)
+                Button("المعلّق +") { stepCommentatorVolume(10) }
+                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                Button("الجمهور −") { stepStadiumVolume(-0.1) }
+                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                Text("صوت الجمهور \(Int(stadiumLevel * 100))٪").lineLimit(1)
+                Button("الجمهور +") { stepStadiumVolume(0.1) }
+                    .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                Button("متوازن") {
+                    controller.setVolume(percent: 100)
+                    stadiumLevel = 0.15
+                    playerVolume?.setLevel(stadiumLevel)
+                    saveCurrentToMemory()
                 }
-                .lineLimit(1)
-                                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .buttonStyle(CommentatorFocusButtonStyle())
-                Button("صوت الملعب: \(Int(stadiumLevel * 100))٪") {
-                    cycleStadiumVolume()
-                }
-                .lineLimit(1)
-                                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
+                .lineLimit(1).padding(.horizontal, 18).padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
                 Button("إيقاف المعلّق", role: .destructive) {
                     saveCurrentToMemory()
@@ -1767,17 +1775,13 @@ struct CommentatorOverlay: View {
         recents = CommentatorMemory.recents
     }
 
-    private func cycleCommentatorVolume() {
-        let levels = [0, 25, 50, 75, 100]
-        let next = levels.first { $0 > controller.volumePercent } ?? 0
-        controller.setVolume(percent: next)
+    private func stepCommentatorVolume(_ delta: Int) {
+        controller.setVolume(percent: min(100, max(0, controller.volumePercent + delta)))
         saveCurrentToMemory()
     }
 
-    private func cycleStadiumVolume() {
-        let levels: [Float] = [0, 0.15, 0.5, 1.0]
-        let index = levels.firstIndex(of: stadiumLevel) ?? 1
-        stadiumLevel = levels[(index + 1) % levels.count]
+    private func stepStadiumVolume(_ delta: Float) {
+        stadiumLevel = min(1, max(0, (stadiumLevel + delta) * 10).rounded() / 10)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
     }
