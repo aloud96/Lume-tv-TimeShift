@@ -105,6 +105,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// الفرق المقاس فعلياً: مجموع مدد الإيقاف الحقيقية المقاسة
     /// بالساعة، لا الرقم الاسمي المطلوب.
     private(set) var measuredDelaySeconds: Double = 0
+    /// تشخيص صادق لآخر فشل: رمز HTTP وطريقة التشغيل المجربة،
+    /// يظهر في الاستوديو بدل رسالة عامة.
+    private(set) var diagnosticText = ""
+    @ObservationIgnored private var playStrategy = 0
 
     @ObservationIgnored private let player = VLCMediaPlayer()
     #if canImport(UIKit)
@@ -167,6 +171,19 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                   let url = self.currentURL else { return }
             self.watchdogTask = nil
             self.statusText = "جاري إعادة اتصال المعلّق…"
+            if self.isExternalSource {
+                // تشخيص حقيقي عند الفشل: هل الخادم يرد أصلاً من
+                // هذا الجهاز؟ ودوّر طريقة التشغيل بدل تكرارها.
+                self.playStrategy = min(self.reconnectAttempt, 3)
+                let code = await Self.probeCode(url)
+                if let code {
+                    self.diagnosticText = (200...299).contains(code)
+                        ? "تشخيص: الخادم رد \(code) من هذا الجهاز، فالمشكلة في بدء المشغّل — أجرّب الطريقة \(self.playStrategy + 1)"
+                        : "تشخيص: الخادم رد \(code) — التوكن مرفوض من هذا الجهاز أو الشبكة"
+                } else {
+                    self.diagnosticText = "تشخيص: لا رد من الخادم على هذا الجهاز — تحقق من شبكة التلفاز"
+                }
+            }
             // مصدر خارجي فشل بـhttps داخل VLCKit: جرّب http الأصلي
             // مرة، والعكس، بدل تكرار نفس المسار الفاشل سبع مرات.
             var nextURL = url
@@ -184,6 +201,36 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 self.scheduleResume(after: self.offsetSeconds)
             }
             self.startSilenceWatchdog()
+        }
+    }
+
+    /// فحص ترويسة فقط من نفس الجهاز، لتشخيص فشل المصدر الخارجي.
+    private static func probeCode(_ url: URL) async -> Int? {
+        var request = URLRequest(url: url)
+        request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 10
+        return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func finish(_ code: Int?) {
+                lock.lock(); defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: code)
+            }
+            let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+                finish((response as? HTTPURLResponse)?.statusCode)
+            }
+            task.resume()
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                if task.response != nil {
+                    let code = (task.response as? HTTPURLResponse)?.statusCode
+                    task.cancel()
+                    finish(code)
+                }
+            }
         }
     }
 
@@ -217,7 +264,11 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         channelName = name
         currentURL = url
         isExternalSource = external
-        offsetSeconds = initialOffset
+        // فرق متراكم شاذ (مثل -25) لا يُستعاد كما هو: حد واقعي
+        // للمزامنة ±20 ثانية.
+        offsetSeconds = min(max(initialOffset, -20), 20)
+        playStrategy = 0
+        diagnosticText = ""
         // مصدر خارجي صوتي فقط: لا PiP ولا فك ترميز صورة وهمية،
         // فتسليح الصورة له كان يعلّق VLCKit ويظهر نافذة سوداء.
         videoArmed = external ? false : showVideo
@@ -229,8 +280,8 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         startSilenceWatchdog()
         // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف
         // مؤقت بنفس المدة، والسالب تقريبي من حافة البث المباشر.
-        if initialOffset > 0 {
-            scheduleResume(after: initialOffset)
+        if offsetSeconds > 0 {
+            scheduleResume(after: offsetSeconds)
         }
     }
 
@@ -278,7 +329,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// تعديل الفرق المسجل دون لمس التشغيل، عند إيقاف الصورة
     /// الرئيسية: الصورة تتأخر فالمعلّق يتقدم نسبياً بنفس المدة.
     func adjustOffset(by delta: Double) {
-        offsetSeconds += delta
+        offsetSeconds = min(max(offsetSeconds + delta, -20), 20)
     }
 
     /// تسليح صورة المعلّق للاستوديو فقط، دون تغيير تفضيل PiP
@@ -353,7 +404,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// بالتجربة مثل تطبيق JULL الأصلي.
     func shift(by delta: Double) {
         guard isActive else { return }
-        offsetSeconds += delta
+        offsetSeconds = min(max(offsetSeconds + delta, -20), 20)
         if delta > 0 {
             // ضغطة ثانية أثناء الإيقاف تُضاف للمدة المتبقية فعلاً،
             // لا تستبدلها، فيطابق العدّاد ما سيحدث.
@@ -387,9 +438,16 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         #endif
         if isExternalSource {
             // Anis/FoX بث MPEG-TS صوتي بلا امتداد: صوت فقط صراحة،
-            // بلا ترجمة ولا مسار صورة ينتظره المشغّل.
+            // بلا ترجمة ولا مسار صورة ينتظره المشغّل. عند تكرار
+            // الفشل تُدوَّر الطريقة: بلا demux قسري، ثم كاش أوسع.
             media.addOption(":no-spu")
-            media.addOption(":demux=ts")
+            if playStrategy < 2 {
+                media.addOption(":demux=ts")
+            }
+            if playStrategy >= 3 {
+                media.addOption(":clock-jitter=0")
+                media.addOption(":clock-synchro=0")
+            }
         }
         // كاش أوسع (10 ثوانٍ) يمنح الإيقاف المؤقت للمزامنة هامشاً
         // أثبت، وجهاز عبدالرحمن 128GB يتحمله بسهولة.
@@ -397,10 +455,12 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         // لبدء أسرع قبل انتهاء التوكن، واتصال مستمر وتعريف مشغّل
         // VLC نفسه الذي ينجح به فحص الرابط، حتى لا ينجح الاختبار
         // ويفشل التشغيل بمسار مختلف.
-        let cacheMs = isExternalSource ? 3000 : 10000
+        let cacheMs = isExternalSource ? (playStrategy >= 2 ? 10000 : 3000) : 10000
         media.addOption(":network-caching=\(cacheMs)")
         media.addOption(":live-caching=\(cacheMs)")
-        media.addOption(":http-reconnect=1")
+        if !(isExternalSource && playStrategy >= 3) {
+            media.addOption(":http-reconnect=1")
+        }
         media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
         player.media = media
         player.audio?.volume = Int32(volumePercent)
@@ -419,6 +479,9 @@ struct CommentatorMemoryEntry: Codable, Identifiable {
     var offsetSeconds: Double
     var stadiumLevel: Float
     var commentatorVolume: Int?
+    /// مصدر خارجي صوتي (Anis) لا قناة صورة: بدونه كان الاستئناف
+    /// من «أخيراً» يعامله كقناة فيسلّح صورة سوداء ويعلّق الصوت.
+    var isExternal: Bool?
     var id: String { urlString }
     var url: URL? { URL(string: urlString) }
 }
@@ -446,13 +509,14 @@ enum CommentatorMemory {
         set { UserDefaults.standard.set(newValue, forKey: autoKey) }
     }
 
-    static func remember(name: String, url: URL, offset: Double, stadium: Float, commentatorVolume: Int = 100) {
+    static func remember(name: String, url: URL, offset: Double, stadium: Float, commentatorVolume: Int = 100, isExternal: Bool = false) {
         var list = recents.filter { $0.urlString != url.absoluteString }
         list.insert(
             CommentatorMemoryEntry(
                 name: name, urlString: url.absoluteString,
                 offsetSeconds: offset, stadiumLevel: stadium,
-                commentatorVolume: commentatorVolume
+                commentatorVolume: commentatorVolume,
+                isExternal: isExternal
             ),
             at: 0
         )
@@ -990,7 +1054,11 @@ struct CommentatorOverlay: View {
                                   ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
                             .font(.callout)
                             .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                    }
+                    if !controller.diagnosticText.isEmpty {
+                        Text(controller.diagnosticText)
+                            .font(.callout).foregroundStyle(.orange).lineLimit(2)
                     }
                 }
                 Spacer()
@@ -1027,10 +1095,13 @@ struct CommentatorOverlay: View {
 
             Text("ضبط فرق التوقيت").font(.headline).lineLimit(1)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 5), spacing: 14) {
-                ForEach([-5.0, -1.0, -0.5, -0.25, -0.1], id: \.self) { delta in
+                ForEach(Array([-5.0, -1.0, -0.5, -0.25, -0.1].enumerated()), id: \.offset) { index, delta in
                     syncButton(String(format: "%+.2f ث", delta)) {
                         controller.shift(by: delta); saveCurrentToMemory()
                     }
+                    // التركيز يبدأ هنا أعلى الاستوديو، لا زراً أسفل
+                    // الشاشة خارج الرؤية فيعلق النزول بالريموت.
+                    .focused($panelFocus, equals: index == 0 ? .firstSync : nil)
                 }
                 ForEach([0.1, 0.25, 0.5, 1.0, 5.0], id: \.self) { delta in
                     syncButton(String(format: "%+.2f ث", delta)) {
@@ -1084,7 +1155,6 @@ struct CommentatorOverlay: View {
                 .font(.headline).lineLimit(1)
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .buttonStyle(CommentatorFocusButtonStyle(selected: true))
-                .focused($panelFocus, equals: .firstSync)
                 syncButton("إيقاف المعلّق") {
                     saveCurrentToMemory(); controller.stop(); restoreStadiumVolume()
                 }
@@ -1097,7 +1167,7 @@ struct CommentatorOverlay: View {
     private var quickSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("قنوات عربية سريعة", "اختيار بضغطة واحدة من اشتراكك", systemImage: "bolt.fill")
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(quickChannels.enumerated()), id: \.element.id) { index, stream in
                     Button { pick(stream) } label: { channelRow(stream) }
                         .buttonStyle(CommentatorFocusButtonStyle(
@@ -1111,7 +1181,7 @@ struct CommentatorOverlay: View {
     private var recentsSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("اقتران مقترح — أخيراً", "ضغطة واحدة: معلّقك العربي الأخير مع فرقه وصوته المحفوظين", systemImage: "clock.arrow.circlepath")
-            LazyVStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
                 ForEach(Array(recents.enumerated()), id: \.element.id) { index, entry in
                     Button { pickRecent(entry) } label: {
                         HStack(spacing: 20) {
@@ -1243,7 +1313,7 @@ struct CommentatorOverlay: View {
             } else {
                 Text("عرض \(results.count) من \(searchTotal) نتيجة")
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                LazyVStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(Array(results.enumerated()), id: \.element.id) { index, stream in
                         Button {
                             pick(stream)
@@ -1297,7 +1367,7 @@ struct CommentatorOverlay: View {
                         Text("\(cleanDisplayName(category.name)): عرض \(categoryChannels.count) من \(categoryTotal) قناة")
                             .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     }
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(categoryChannels.enumerated()), id: \.element.id) { index, stream in
                             Button { pick(stream) } label: {
                                 channelRow(stream)
@@ -1323,7 +1393,7 @@ struct CommentatorOverlay: View {
                 } else {
                     Text("\(browseCategories.count) مجلداً")
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                    LazyVStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 10) {
                         ForEach(browseCategories) { category in
                             Button {
                                 selectedCategory = category
@@ -1385,7 +1455,7 @@ struct CommentatorOverlay: View {
             .buttonStyle(CommentatorFocusButtonStyle())
 
             if !externalSources.isEmpty {
-                LazyVStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 10) {
                     ForEach(externalSources) { source in
                         HStack(spacing: 14) {
                             Button {
@@ -1779,7 +1849,11 @@ struct CommentatorOverlay: View {
         }
         stadiumLevel = entry.stadiumLevel
         controller.setVolume(percent: entry.commentatorVolume ?? 100)
-        controller.start(name: entry.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? entry.offsetSeconds)
+        // ذاكرة قديمة بلا علم خارجي: مطابقة الرابط مع المصادر
+        // الخارجية المحفوظة تحسمه، واسم المصدر يصلح اسماً مشوهاً.
+        let matchedSource = externalSources.first { $0.urlString == entry.urlString }
+        let external = entry.isExternal ?? (matchedSource != nil)
+        controller.start(name: matchedSource?.name ?? entry.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? entry.offsetSeconds, external: external)
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1790,7 +1864,8 @@ struct CommentatorOverlay: View {
         CommentatorMemory.remember(
             name: name, url: url,
             offset: controller.offsetSeconds, stadium: stadiumLevel,
-            commentatorVolume: controller.volumePercent
+            commentatorVolume: controller.volumePercent,
+            isExternal: controller.isExternalSource
         )
         CommentatorMemory.rememberPair(picture: pictureKey, url: url, offset: controller.offsetSeconds)
         recents = CommentatorMemory.recents
