@@ -370,6 +370,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         media.addOption(":network-caching=10000")
         media.addOption(":live-caching=10000")
         media.addOption(":http-reconnect=1")
+        media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
         player.media = media
         player.audio?.volume = Int32(volumePercent)
         player.audio?.isMuted = volumePercent == 0
@@ -458,10 +459,32 @@ struct ExternalAudioSource: Codable, Identifiable {
     var id: UUID = UUID()
     var name: String
     var urlString: String
-    var url: URL? { URL(string: urlString) }
+    var url: URL? { ExternalAudioStore.normalizedURL(urlString) }
 }
 
 enum ExternalAudioStore {
+    /// تنظيف الرابط: إزالة # والترقيم الأخير من النسخ، والتحقق من
+    /// اكتماله (مضيف ومسار) حتى لا يُحفظ رابط ناقص يفشل بصمت.
+    static func normalizedURL(_ raw: String) -> URL? {
+        var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        while let last = text.last, "#.,;)\"'>".contains(last) { text.removeLast() }
+        guard let url = URL(string: text),
+              let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let host = url.host, host.contains("."),
+              url.path.count > 1 || url.query != nil
+        else { return nil }
+        return url
+    }
+
+    static func httpsVariant(of url: URL) -> URL? {
+        guard url.scheme?.lowercased() == "http",
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return nil }
+        parts.scheme = "https"
+        if parts.port == 80 { parts.port = nil }
+        return parts.url
+    }
+
     private static let key = "jull.commentator.externalSources.v1"
 
     static var sources: [ExternalAudioSource] {
@@ -510,9 +533,9 @@ enum ExternalAudioStore {
                       in: line, range: NSRange(line.startIndex..., in: line)),
                   let range = Range(match.range, in: line)
             else { continue }
-            let urlString = String(line[range])
-                .trimmingCharacters(in: CharacterSet(charactersIn: ".,;)"))
-            guard URL(string: urlString) != nil else { continue }
+            let rawURL = String(line[range])
+            guard let normalized = normalizedURL(rawURL) else { continue }
+            let urlString = normalized.absoluteString
             if found.contains(where: { $0.urlString == urlString }) { continue }
             let name: String
             if let pendingName, !pendingName.isEmpty {
@@ -1457,46 +1480,67 @@ struct CommentatorOverlay: View {
         newSourceText = ""
     }
 
+    /// اختبار بتعريف VLC، وتجربة https أولاً للروابط http؛ عند نجاحها
+    /// يُحفظ الرابط الآمن مكان القديم حتى يعمل التشغيل على التلفاز.
+    private func probe(_ url: URL) async -> Bool {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
+        request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
+        request.timeoutInterval = 12
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        if let http = response as? HTTPURLResponse {
+            return (200...299).contains(http.statusCode) || http.statusCode == 206
+        }
+        return true
+    }
+
+    private func resolvedURL(for source: ExternalAudioSource) async -> URL? {
+        guard let url = source.url else { return nil }
+        if let secure = ExternalAudioStore.httpsVariant(of: url), await probe(secure) {
+            if let index = externalSources.firstIndex(where: { $0.id == source.id }) {
+                externalSources[index].urlString = secure.absoluteString
+                ExternalAudioStore.sources = externalSources
+            }
+            return secure
+        }
+        return url
+    }
+
     private func testSource(_ source: ExternalAudioSource) {
-        guard let url = source.url else {
-            sourceStatus[source.id] = "✗ رابط غير صالح"
+        guard source.url != nil else {
+            sourceStatus[source.id] = "✗ رابط ناقص أو غير صالح"
             return
         }
         sourceStatus[source.id] = "جارٍ الاختبار..."
         Task {
-            var request = URLRequest(url: url)
-            request.httpMethod = "GET"
-            request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
-            request.timeoutInterval = 12
-            do {
-                let (_, response) = try await URLSession.shared.data(for: request)
-                if let http = response as? HTTPURLResponse {
-                    sourceStatus[source.id] = (200...299).contains(http.statusCode) || http.statusCode == 206
-                        ? "✓ شغال"
-                        : "✗ رد الخادم \(http.statusCode) — قد يكون منتهياً"
-                } else {
-                    sourceStatus[source.id] = "✓ شغال"
-                }
-            } catch {
-                sourceStatus[source.id] = "✗ تعذر الاتصال — قد يكون منتهياً"
+            guard let url = await resolvedURL(for: source) else {
+                sourceStatus[source.id] = "✗ رابط ناقص أو غير صالح"
+                return
             }
+            sourceStatus[source.id] = await probe(url)
+                ? "✓ شغال"
+                : "✗ تعذر الاتصال — قد يكون منتهياً أو ناقصاً"
         }
     }
 
     private func pickExternal(_ source: ExternalAudioSource) {
-        guard let url = source.url else { return }
+        guard source.url != nil else { return }
         if levelBeforeCommentator == nil {
             levelBeforeCommentator = playerVolume?.level
         }
-        let saved = CommentatorMemory.entry(for: url)
-        if let saved {
-            stadiumLevel = saved.stadiumLevel
-            controller.setVolume(percent: saved.commentatorVolume ?? 100)
+        Task {
+            guard let url = await resolvedURL(for: source) else { return }
+            let saved = CommentatorMemory.entry(for: url)
+            if let saved {
+                stadiumLevel = saved.stadiumLevel
+                controller.setVolume(percent: saved.commentatorVolume ?? 100)
+            }
+            controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0)
+            playerVolume?.setLevel(stadiumLevel)
+            saveCurrentToMemory()
+            // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
         }
-        controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0)
-        playerVolume?.setLevel(stadiumLevel)
-        saveCurrentToMemory()
-        // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
     }
 
     // MARK: - المنطق

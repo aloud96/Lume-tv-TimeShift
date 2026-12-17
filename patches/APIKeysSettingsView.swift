@@ -308,7 +308,8 @@ struct APIKeysSettingsView: View {
                     epgURL: $0.epgURL,
                     macAddress: $0.macAddress
                 )
-            }
+            },
+            externalSources: ExternalAudioStore.sources
         )
     }
 

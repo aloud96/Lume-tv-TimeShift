@@ -39,9 +39,12 @@ struct JULLTransferPayload: Codable {
     /// infoKey -> value, only non-empty keys.
     var apiKeys: [String: String]
     var playlists: [PlaylistData]
+    /// External commentator audio sources from the phone (optional so
+    /// payloads from older builds still decode).
+    var externalSources: [ExternalAudioSource]?
 
     var summary: String {
-        "مفاتيح API: \(apiKeys.count) · اشتراكات: \(playlists.count)"
+        "مفاتيح API: \(apiKeys.count) · اشتراكات: \(playlists.count) · مصادر صوتية: \(externalSources?.count ?? 0)"
     }
 }
 
@@ -229,6 +232,14 @@ enum JULLTransferError: Error {
                 added += 1
             }
             try? context.save()
+            if let incoming = payload.externalSources, !incoming.isEmpty {
+                var merged = ExternalAudioStore.sources
+                for source in incoming where ExternalAudioStore.normalizedURL(source.urlString) != nil
+                    && !merged.contains(where: { $0.urlString == source.urlString }) {
+                    merged.append(source)
+                }
+                ExternalAudioStore.sources = merged
+            }
             pendingPayload = nil
             invitationText = nil
             state = .done("تم الاستلام: \(payload.apiKeys.count) مفاتيح و\(added) اشتراكات جديدة. أعد فتح التطبيق لتظهر الاشتراكات وتُزامَن.")
