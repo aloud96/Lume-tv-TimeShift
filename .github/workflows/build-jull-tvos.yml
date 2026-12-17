@@ -1063,6 +1063,319 @@ jobs:
           print('All AIO source picker patches applied')
           PYEOF_AIO
 
+      # منتقي المصادر عند آلاف النسخ (5,127 عند عبدالرحمن) كان يتشنج والريموت
+      # لا يتحرك: visibleOptions تُحسب كل رسم بتصفية وفرز آلاف، وشارة الأفضل
+      # تمسح القائمة لكل صف، وForEach يفرّق آلاف الصفوف. الحل: حساب مرة واحدة
+      # عند الفتح/تغيير التصفية، شارة أفضلية محسوبة مرة، ورسم تدريجي 60 صفاً
+      # مع زر عرض المزيد. المشغّل لا يُمس.
+      - name: JULL source picker progressive rendering
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_PICKER_PERF'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'PICKER-PERF PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new)); print('picker-perf patched', rel)
+
+          picker = 'Lume/Views/Components/Detail/ContentSourcePicker.swift'
+          patch(picker,
+                '    @State private var filter: SourceFilter = .all\n'
+                '    @State private var sort: SourceSort = .best\n',
+                '    @State private var filter: SourceFilter = .all\n'
+                '    @State private var sort: SourceSort = .best\n'
+                '    @State private var visibleCache: [VODSourceOption] = []\n'
+                '    @State private var bestRowID: String?\n'
+                '    @State private var displayedCount = 60\n')
+          patch(picker,
+                '    private var visibleOptions: [VODSourceOption] {\n',
+                '    private var visibleOptions: [VODSourceOption] { visibleCache }\n\n'
+                '    private func recomputeVisible() {\n'
+                '        visibleCache = computeVisibleOptions()\n'
+                '        if let id = request.preselectedID,\n'
+                '           let index = visibleCache.firstIndex(where: { $0.rowID == id }), index >= displayedCount {\n'
+                '            displayedCount = index + 60\n'
+                '        }\n'
+                '    }\n\n'
+                '    private func computeVisibleOptions() -> [VODSourceOption] {\n')
+          patch(picker,
+                '                ForEach(visibleOptions) { option in\n'
+                '                    row(option)\n'
+                '                }\n',
+                '                ForEach(visibleOptions.prefix(displayedCount)) { option in\n'
+                '                    row(option)\n'
+                '                }\n'
+                '                if visibleOptions.count > displayedCount {\n'
+                '                    Button { displayedCount += 120 } label: {\n'
+                '                        Text(verbatim: "عرض المزيد من المصادر (\\(visibleOptions.count - displayedCount) متبقٍ)")\n'
+                '                            .font(.headline)\n'
+                '                            .frame(maxWidth: .infinity)\n'
+                '                            .padding(.vertical, 18)\n'
+                '                    }\n'
+                '                    .buttonStyle(.plain)\n'
+                '                }\n')
+          patch(picker,
+                '                isBest: option.rowID == request.options.first { !request.failedIDs.contains($0.rowID) }?.rowID\n',
+                '                isBest: option.rowID == bestRowID\n')
+          patch(picker,
+                '        .sourcePickerBackdrop()\n',
+                '        .sourcePickerBackdrop()\n'
+                '        .onAppear {\n'
+                '            bestRowID = request.options.first { !request.failedIDs.contains($0.rowID) }?.rowID\n'
+                '            recomputeVisible()\n'
+                '        }\n'
+                '        .onChange(of: filter) { _, _ in displayedCount = 60; recomputeVisible() }\n'
+                '        .onChange(of: sort) { _, _ in displayedCount = 60; recomputeVisible() }\n')
+          print('Source picker progressive rendering applied')
+          PYEOF_PICKER_PERF
+
+      # بحث عربي جزئي متعدد الكلمات («سوق الق»): كان الشرط احتواء العبارة
+      # كاملة كما هي فلا نتائج إن اختلف ترتيب/فاصل. الآن تُطابَق كل كلمة
+      # مطبّعة على حدة في الأفلام والمسلسلات والقنوات، وتبويبات ورسائل
+      # البحث بالعربية صراحة مهما كانت لغة الجهاز. المشغّل لا يُمس.
+      - name: JULL Arabic tokenized search and Arabic search UI
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_AR_SEARCH'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'AR-SEARCH PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new)); print('ar-search patched', rel)
+
+          models = 'Lume/Views/SearchModels.swift'
+          patch(models,
+                '    var label: LocalizedStringKey {\n'
+                '        LocalizedStringKey(rawValue)\n'
+                '    }\n',
+                '    var label: LocalizedStringKey {\n'
+                '        LocalizedStringKey(rawValue)\n'
+                '    }\n\n'
+                '    /// JULL search tabs are Arabic regardless of device language.\n'
+                '    var arabicLabel: String {\n'
+                '        switch self {\n'
+                '        case .all: return "الكل"\n'
+                '        case .movies: return "الأفلام"\n'
+                '        case .series: return "المسلسلات"\n'
+                '        case .liveTV: return "البث المباشر"\n'
+                '        }\n'
+                '    }\n')
+
+          view = 'Lume/Views/SearchView.swift'
+          patch(view, 'Text(filter.label).tag(filter)\n',
+                'Text(verbatim: filter.arabicLabel).tag(filter)\n')
+          patch(view,
+                '                    ContentUnavailableView(\n'
+                '                        "Search",\n'
+                '                        systemImage: "magnifyingglass",\n'
+                '                        description: Text("Search for movies, series, or live TV channels")\n'
+                '                    )\n',
+                '                    ContentUnavailableView(\n'
+                '                        "البحث",\n'
+                '                        systemImage: "magnifyingglass",\n'
+                '                        description: Text("ابحث عن أفلام أو مسلسلات أو قنوات بث مباشر")\n'
+                '                    )\n')
+          patch(view, '                            ContentUnavailableView.search\n',
+                '                            ContentUnavailableView(\n'
+                '                                "لا نتائج",\n'
+                '                                systemImage: "magnifyingglass",\n'
+                '                                description: Text("جرّب كلمات أقصر أو تحقق من الإملاء")\n'
+                '                            )\n')
+          patch(view, '                            Text("\\(results.count) Results")\n',
+                '                            Text(verbatim: "\\(results.count) نتيجة")\n')
+
+          fetch = 'Lume/Views/SearchFetching.swift'
+          patch(fetch,
+                '            hits.movies = ids(in: context, scopes: request.scopes(for: .movies), limit: titleLimit, predicate: searchMoviePredicate)\n',
+                '            hits.movies = searchIDs(in: context, scopes: request.scopes(for: .movies), limit: titleLimit, predicate: searchMoviePredicate, name: { $0.name }, normalized: { $0.normalizedName })\n')
+          patch(fetch,
+                '            hits.series = ids(in: context, scopes: request.scopes(for: .series), limit: titleLimit, predicate: searchSeriesPredicate)\n',
+                '            hits.series = searchIDs(in: context, scopes: request.scopes(for: .series), limit: titleLimit, predicate: searchSeriesPredicate, name: { $0.name }, normalized: { $0.normalizedName })\n')
+          patch(fetch,
+                '            hits.streams = ids(in: context, scopes: request.scopes(for: .liveTV), limit: limit, predicate: searchLiveStreamPredicate)\n',
+                '            hits.streams = searchIDs(in: context, scopes: request.scopes(for: .liveTV), limit: limit, predicate: searchLiveStreamPredicate, name: { $0.name }, normalized: { $0.normalizedName })\n')
+          helper = (
+              '    /// Multi-word queries match every Arabic-folded word separately\n'
+              '    /// (partial words included), so "سوق الق" finds a title whose\n'
+              '    /// words are not adjacent in that exact phrase. Single-word\n'
+              '    /// queries keep the bounded identifier fetch. The predicate\n'
+              '    /// runs on the longest word; the rest filter in memory over a\n'
+              '    /// bounded over-fetch, off the main thread.\n'
+              '    private static func searchIDs<Model: PersistentModel>(\n'
+              '        in context: ModelContext,\n'
+              '        scopes: [SearchScope],\n'
+              '        limit: Int,\n'
+              '        predicate: (SearchScope) -> Predicate<Model>,\n'
+              '        name: (Model) -> String,\n'
+              '        normalized: (Model) -> String\n'
+              '    ) -> [PersistentIdentifier] {\n'
+              '        let tokens = ArabicSearchNormalizer.normalize(scopes.first?.query ?? "")\n'
+              '            .split(whereSeparator: { $0.isWhitespace }).map(String.init)\n'
+              '            .filter { !$0.isEmpty }\n'
+              '        guard tokens.count > 1, let longest = tokens.max(by: { $0.count < $1.count }) else {\n'
+              '            return ids(in: context, scopes: scopes, limit: limit, predicate: predicate)\n'
+              '        }\n'
+              '        var lists: [[PersistentIdentifier]] = []\n'
+              '        for scope in scopes {\n'
+              '            guard !Task.isCancelled else { break }\n'
+              '            let narrowed = SearchScope(query: longest, playlistID: scope.playlistID,\n'
+              '                                       restrictToPlaylist: scope.restrictToPlaylist, excluded: scope.excluded)\n'
+              '            var descriptor = FetchDescriptor<Model>(predicate: predicate(narrowed))\n'
+              '            descriptor.fetchLimit = min(max(limit * 40, 2000), 4000)\n'
+              '            let rows = (try? context.fetch(descriptor)) ?? []\n'
+              '            lists.append(rows.compactMap { row in\n'
+              '                let folded = normalized(row).isEmpty\n'
+              '                    ? ArabicSearchNormalizer.normalize(name(row)) : normalized(row)\n'
+              '                return tokens.allSatisfy { folded.contains($0) } ? row.persistentModelID : nil\n'
+              '            })\n'
+              '        }\n'
+              '        return interleaved(lists, limit: limit)\n'
+              '    }\n'
+              '}\n'
+          )
+          patch(fetch,
+                '        return interleaved(lists, limit: limit)\n'
+                '    }\n'
+                '}\n',
+                '        return interleaved(lists, limit: limit)\n'
+                '    }\n'
+                '\n' + helper)
+          print('Arabic tokenized search and Arabic search UI applied')
+          PYEOF_AR_SEARCH
+
+      # طلب عبدالرحمن: حذف كل الكتالوجات الخارجية وإبقاء اشتراك IPTV فقط،
+      # وحذف خانات السيرفر وStalker من إضافة الاشتراك. المحذوف بالضبط:
+      # قسم التصفح بالأنواع (دراما وغيرها) في الأفلام والمسلسلات، وصفوف
+      # الرئيسية الخارجية (رائج TMDB، قوائم Trakt/Simkl/MDBList، مقترحات
+      # لك)، وخيارا Stalker وServer من منتقي نوع الاشتراك على الآيفون
+      # (التلفاز مقيد أصلاً). الباقي: فئات اشتراكه ومحتواه، Xtream وM3U
+      # والباركود. البحث أصلاً من اشتراكه فقط. المشغّل لا يُمس.
+      - name: JULL IPTV only catalogs and Xtream M3U only login
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_IPTV_ONLY'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'IPTV-ONLY PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new)); print('iptv-only patched', rel)
+
+          def delete(rel, old):
+              patch(rel, old, '')
+
+          # كتالوجات الأنواع (دراما وغيرها) من الأفلام والمسلسلات
+          delete('Lume/Views/Movies/MoviesView.swift',
+                 '                            if !genres.isEmpty {\n'
+                 '                                GenreGridSection(genres: genres, type: .vod)\n'
+                 '                            }\n\n')
+          delete('Lume/Views/Movies/MoviesView.swift',
+                 '                    .task(id: scope.token) {\n'
+                 '                        genres = await GenreDerivation.movieGenres(in: modelContext.container, scope: scope, restriction: restriction)\n'
+                 '                    }\n')
+          delete('Lume/Views/Movies/MoviesView.swift',
+                 '            .navigationDestination(for: GenreSelection.self) { selection in\n'
+                 '                MovieGenreView(genre: selection.genre, scope: scope, animationNamespace: animationNamespace)\n'
+                 '            }\n')
+          delete('Lume/Views/Series/SeriesView.swift',
+                 '                            if !genres.isEmpty {\n'
+                 '                                GenreGridSection(genres: genres, type: .series)\n'
+                 '                            }\n\n')
+          delete('Lume/Views/Series/SeriesView.swift',
+                 '                    .task(id: scope.token) {\n'
+                 '                        genres = await GenreDerivation.seriesGenres(in: modelContext.container, scope: scope, restriction: restriction)\n'
+                 '                    }\n')
+          delete('Lume/Views/Series/SeriesView.swift',
+                 '            .navigationDestination(for: GenreSelection.self) { selection in\n'
+                 '                SeriesGenreView(genre: selection.genre, scope: scope, animationNamespace: animationNamespace)\n'
+                 '            }\n')
+
+          # صفوف الرئيسية الخارجية: لا رائج ولا قوائم خارجية ولا مقترحات
+          patch('Lume/Views/Home/HomeView.swift',
+                '    func isSectionEnabled(_ section: HomeSection) -> Bool {\n'
+                '        section == .forYou\n'
+                '            ? (recommendationsEnabled && premium.isPremium)\n'
+                '            : HomeLayoutSettings.isEnabled(section, disabledRaw: disabledSectionsRaw, enabledRaw: enabledSectionsRaw)\n'
+                '    }\n',
+                '    func isSectionEnabled(_ section: HomeSection) -> Bool {\n'
+                '        // JULL is IPTV-subscription only: external catalogs\n'
+                '        // (TMDB trending, Trakt/Simkl/MDBList watchlists, For You)\n'
+                '        // never render; subscription rows keep their switches.\n'
+                '        switch section {\n'
+                '        case .forYou, .trendingMovies, .trendingSeries,\n'
+                '             .traktWatchlist, .simklWatchlist, .mdblistWatchlist:\n'
+                '            return false\n'
+                '        default:\n'
+                '            return HomeLayoutSettings.isEnabled(section, disabledRaw: disabledSectionsRaw, enabledRaw: enabledSectionsRaw)\n'
+                '        }\n'
+                '    }\n')
+
+          # إضافة الاشتراك على الآيفون: Xtream وM3U فقط، بلا Stalker/Server
+          patch('Lume/Views/LoginView.swift',
+                '                    Section {\n'
+                '                        Picker("Playlist Type", selection: $sourceType) {\n'
+                '                            ForEach(LoginSourceType.allCases, id: \\.self) { type in\n',
+                '                    Section {\n'
+                '                        Picker("Playlist Type", selection: $sourceType) {\n'
+                '                            ForEach([LoginSourceType.xtream, .m3u], id: \\.self) { type in\n')
+          print('IPTV-only catalogs and Xtream/M3U-only login applied')
+          PYEOF_IPTV_ONLY
+
+      # فتح الصفحات بروح تطبيقات Apple: التفاصيل المحلية فوراً دون سبينر
+      # انتظار TMDB (الإثراء يحدّث في مكانه)، والصور من الكاش أصلاً فورية.
+      # ومزامنة أسرع بأمان: دفعات أكبر فحفظ أقل، مع بقاء تباعد طلبات
+      # المزود كما هو حتى لا يُكسر حد الاتصال. المشغّل لا يُمس.
+      - name: JULL instant detail pages and larger sync batches
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_SMOOTH'
+          import pathlib
+
+          def patch(rel, old, new):
+              p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
+              if n != 1:
+                  raise SystemExit(f'SMOOTH PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
+              p.write_text(s.replace(old, new)); print('smooth patched', rel)
+
+          for rel in ['Lume/Views/Movies/MovieDetailView.swift',
+                      'Lume/Views/Series/SeriesDetailView.swift']:
+              patch(rel,
+                    '            Group {\n'
+                    '                if isLoadingTMDB {\n'
+                    '                    loadingView\n'
+                    '                        .transition(.opacity)\n'
+                    '                } else {\n'
+                    '                    detailView\n'
+                    '                        .transition(.opacity)\n'
+                    '                }\n'
+                    '            }\n',
+                    '            detailView\n')
+          for rel, name in [('Lume/Views/TV/TVMovieDetailView.swift', 'movie'),
+                            ('Lume/Views/TV/TVSeriesDetailView.swift', 'series')]:
+              patch(rel,
+                    '            Group {\n'
+                    '                if isLoadingTMDB {\n'
+                    f'                    TVDetailLoadingView(title: {name}.name)\n'
+                    '                        .transition(.opacity)\n'
+                    '                } else {\n'
+                    '                    content\n'
+                    '                        .transition(.opacity)\n'
+                    '                        .onAppear { focus = .play }\n'
+                    '                }\n'
+                    '            }\n',
+                    '            content\n'
+                    '                .onAppear { focus = .play }\n')
+          patch('Lume/Services/Sync/ContentSyncManager.swift',
+                '    let batchSize = 2000\n',
+                '    let batchSize = 6000\n')
+          print('Instant detail pages and larger sync batches applied')
+          PYEOF_SMOOTH
+
       # إصلاح اتجاهات الريموت أثناء تصفح القنوات: فوق للصف اللي فوق وتحت للصف اللي تحت
       # وضع Lume الافتراضي (channelUpDown) يجعل فوق ينتقل للقناة التالية في القائمة،
       # فيقرأ كأنه معكوس. الافتراضي في JULL هو ترتيب القائمة، وبمفتاح تخزين جديد
@@ -1345,6 +1658,9 @@ jobs:
                 "            if lhs.score != rhs.score { return lhs.score > rhs.score }\n"
                 "            return gap(lhs, kickoff) < gap(rhs, kickoff)\n",
                 "            if lhs.score != rhs.score { return lhs.score > rhs.score }\n"
+                "            let lhsQuality = qualityScore(for: lhs.stream.name)\n"
+                "            let rhsQuality = qualityScore(for: rhs.stream.name)\n"
+                "            if lhsQuality != rhsQuality { return lhsQuality > rhsQuality }\n"
                 "            let lhsPreference = preferenceScore(for: lhs.stream.name)\n"
                 "            let rhsPreference = preferenceScore(for: rhs.stream.name)\n"
                 "            if lhsPreference != rhsPreference { return lhsPreference > rhsPreference }\n"
@@ -1368,9 +1684,27 @@ jobs:
                   if folded.contains("alkass") || name.contains("الكأس") { score += 30 }
                   if folded.contains("ssc") { score += 25 }
                   if folded.contains("arabic") || name.contains("عربي") { score += 20 }
-                  if folded.contains("4k") || folded.contains("uhd") { score += 15 }
-                  else if folded.contains("fhd") || folded.contains("1080") { score += 10 }
-                  else if folded.contains("hd") { score += 5 }
+                  return score
+              }
+
+              /// Picture quality from the channel name, highest first:
+              /// 4K/UHD, then FHD/1080, then HD, with HDR/Dolby Vision
+              /// and 50/60fps as bonuses inside each tier. Quality is
+              /// the first tie-break among equally-matched sources and
+              /// the first key for candidate broadcasters, so the best
+              /// picture is always offered first within the rights the
+              /// competition allows.
+              private static func qualityScore(for name: String) -> Int {
+                  let folded = SportsMatcher.normalize(name)
+                  var score = 0
+                  if folded.contains("4k") || folded.contains("uhd") || folded.contains("2160") { score += 50 }
+                  else if folded.contains("fhd") || folded.contains("1080") { score += 35 }
+                  else if folded.contains("hd") || folded.contains("720") { score += 20 }
+                  else if folded.contains("sd") || folded.contains("576") || folded.contains("480") { score += 5 }
+                  if folded.contains("dolby vision") || folded.contains("dovi") { score += 10 }
+                  else if folded.contains("hdr") || folded.contains("hlg") { score += 8 }
+                  if folded.contains("atmos") { score += 4 }
+                  if folded.contains("50fps") || folded.contains("60fps") || folded.contains("50 fps") || folded.contains("60 fps") { score += 3 }
                   return score
               }
 
@@ -1422,6 +1756,9 @@ jobs:
                       ))
                   }
                   return Array(candidates.sorted {
+                      let lhsQuality = qualityScore(for: $0.stream.name)
+                      let rhsQuality = qualityScore(for: $1.stream.name)
+                      if lhsQuality != rhsQuality { return lhsQuality > rhsQuality }
                       if $0.score != $1.score { return $0.score > $1.score }
                       return $0.stream.name < $1.stream.name
                   }.prefix(8))
