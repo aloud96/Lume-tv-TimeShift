@@ -484,11 +484,17 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         // لبدء أسرع قبل انتهاء التوكن، واتصال مستمر وتعريف مشغّل
         // VLC نفسه الذي ينجح به فحص الرابط، حتى لا ينجح الاختبار
         // ويفشل التشغيل بمسار مختلف.
-        let cacheMs = isExternalSource ? 1500 : 10000
+        // تدوير حقيقي عند تكرار الفشل، لا نفس الطريقة باسم جديد:
+        // ١ بدء سريع، ٢ تبديل https/http، ٣ كاش أوسع مع إعادة
+        // اتصال، ٤ demux MPEG-TS صريح كملاذ أخير.
+        let cacheMs = isExternalSource ? (playStrategy >= 2 ? 6000 : 1500) : 10000
         media.addOption(":network-caching=\(cacheMs)")
         media.addOption(":live-caching=\(cacheMs)")
-        if !isExternalSource {
+        if !isExternalSource || playStrategy >= 2 {
             media.addOption(":http-reconnect=1")
+        }
+        if isExternalSource, playStrategy >= 3 {
+            media.addOption(":demux=ts")
         }
         media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
         player.media = media
@@ -1081,19 +1087,6 @@ struct CommentatorOverlay: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(cleanDisplayName(controller.channelName ?? ""))
                         .font(.title3.weight(.semibold)).lineLimit(2)
-                    if !controller.statusText.isEmpty {
-                        Label(controller.statusText,
-                              systemImage: controller.reconnectAttempt > 0
-                                  ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
-                            .font(.callout)
-                            .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
-                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if !controller.diagnosticText.isEmpty {
-                        Text(controller.diagnosticText)
-                            .font(.callout).foregroundStyle(.orange)
-                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
-                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 2) {
@@ -1105,6 +1098,24 @@ struct CommentatorOverlay: View {
             }
             .padding(20)
             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+
+            // الحالة والتشخيص بعرض الاستوديو كاملاً أسفل البطاقة،
+            // لا محصورين بجانب عمود الفرق فيُقصّان بـ«…».
+            if !controller.statusText.isEmpty {
+                Label(controller.statusText,
+                      systemImage: controller.reconnectAttempt > 0
+                          ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
+                    .font(.callout)
+                    .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if !controller.diagnosticText.isEmpty {
+                Text(controller.diagnosticText)
+                    .font(.callout).foregroundStyle(.orange)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
 
             if controller.pauseRemaining > 0 {
                 Label("المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث",
