@@ -1552,22 +1552,49 @@ struct CommentatorOverlay: View {
 
     /// اختبار بتعريف VLC، وتجربة https أولاً للروابط http؛ عند نجاحها
     /// يُحفظ الرابط الآمن مكان القديم حتى يعمل التشغيل على التلفاز.
-    private func probe(_ url: URL) async -> Bool {
+    /// فحص يكتفي بترويسة الرد ويلغي فوراً: `data(for:)` على بث
+    /// مباشر لا ينتهي قد ينتظر حتى المهلة فيبدو المصدر ميتاً وهو
+    /// شغال. يُرجع رمز HTTP لعرضه بصدق بدل رسالة عامة.
+    private func probe(_ url: URL) async -> Int? {
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
         request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
         request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
         request.timeoutInterval = 12
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let http = response as? HTTPURLResponse {
-            return (200...299).contains(http.statusCode) || http.statusCode == 206
+        return await withCheckedContinuation { continuation in
+            let lock = NSLock()
+            var resumed = false
+            func finish(_ code: Int?) {
+                lock.lock()
+                defer { lock.unlock() }
+                guard !resumed else { return }
+                resumed = true
+                continuation.resume(returning: code)
+            }
+            let task = URLSession.shared.dataTask(with: request) { _, response, _ in
+                finish((response as? HTTPURLResponse)?.statusCode)
+            }
+            task.resume()
+            Task {
+                try? await Task.sleep(for: .seconds(1))
+                // وصلت الترويسة والبث مستمر: لا ننتظر جسماً لا ينتهي.
+                if task.response != nil {
+                    let code = (task.response as? HTTPURLResponse)?.statusCode
+                    task.cancel()
+                    finish(code)
+                }
+            }
         }
-        return true
+    }
+
+    private func probeOK(_ url: URL) async -> Bool {
+        guard let code = await probe(url) else { return false }
+        return (200...299).contains(code)
     }
 
     private func resolvedURL(for source: ExternalAudioSource) async -> URL? {
         guard let url = source.url else { return nil }
-        if let secure = ExternalAudioStore.httpsVariant(of: url), await probe(secure) {
+        if let secure = ExternalAudioStore.httpsVariant(of: url), await probeOK(secure) {
             if let index = externalSources.firstIndex(where: { $0.id == source.id }) {
                 externalSources[index].urlString = secure.absoluteString
                 ExternalAudioStore.sources = externalSources
@@ -1588,9 +1615,13 @@ struct CommentatorOverlay: View {
                 sourceStatus[source.id] = "✗ رابط ناقص أو غير صالح"
                 return
             }
-            sourceStatus[source.id] = await probe(url)
-                ? "✓ شغال"
-                : "✗ تعذر الاتصال — قد يكون منتهياً أو ناقصاً"
+            if let code = await probe(url) {
+                sourceStatus[source.id] = (200...299).contains(code)
+                    ? "✓ شغال"
+                    : "✗ رد الخادم \(code) — التوكن مرفوض من هذا الجهاز أو الشبكة"
+            } else {
+                sourceStatus[source.id] = "✗ تعذر الوصول — تحقق من شبكة التلفاز"
+            }
         }
     }
 
