@@ -720,6 +720,10 @@ struct CommentatorOverlay: View {
     @State private var searchText = ""
     @State private var results: [LiveStream] = []
     @State private var stadiumLevel: Float = 0.15
+    /// كتم صوت قناة الصورة (معلّق الفيديو) مع بقاء صوت مصدر
+    /// المعلّق، محفوظ على الجهاز.
+    @State private var pictureMuted = UserDefaults.standard.bool(forKey: "jull.commentator.pictureMuted.v1")
+    @State private var stadiumBeforeMute: Float = 0.15
     @State private var levelBeforeCommentator: Float?
     @State private var recents: [CommentatorMemoryEntry] = CommentatorMemory.recents
     @State private var autoResume = CommentatorMemory.autoResume
@@ -1129,6 +1133,16 @@ struct CommentatorOverlay: View {
                       percent: Int(stadiumLevel * 100),
                       minus: { stepStadiumVolume(-0.1) },
                       plus: { stepStadiumVolume(0.1) })
+
+            Button {
+                togglePictureMute()
+            } label: {
+                Label(pictureMuted ? "إلغاء كتم صوت معلّق الفيديو" : "كتم صوت معلّق الفيديو",
+                      systemImage: pictureMuted ? "speaker.wave.2.fill" : "speaker.slash.fill")
+                    .font(.headline).lineLimit(1)
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+            }
+            .buttonStyle(CommentatorFocusButtonStyle(selected: pictureMuted))
 
             if !controller.isExternalSource {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
@@ -1698,6 +1712,7 @@ struct CommentatorOverlay: View {
                 controller.setVolume(percent: saved.commentatorVolume ?? 100)
             }
             controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0, external: true)
+            if pictureMuted { stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : stadiumBeforeMute; stadiumLevel = 0 }
             playerVolume?.setLevel(stadiumLevel)
             saveCurrentToMemory()
             // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1837,6 +1852,7 @@ struct CommentatorOverlay: View {
             controller.setVolume(percent: saved.commentatorVolume ?? 100)
         }
         controller.start(name: stream.name, url: media.url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: media.url) ?? saved?.offsetSeconds ?? 0)
+        if pictureMuted { stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : stadiumBeforeMute; stadiumLevel = 0 }
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1854,6 +1870,7 @@ struct CommentatorOverlay: View {
         let matchedSource = externalSources.first { $0.urlString == entry.urlString }
         let external = entry.isExternal ?? (matchedSource != nil)
         controller.start(name: matchedSource?.name ?? entry.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? entry.offsetSeconds, external: external)
+        if pictureMuted { stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : stadiumBeforeMute; stadiumLevel = 0 }
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
         // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
@@ -1873,6 +1890,19 @@ struct CommentatorOverlay: View {
 
     private func stepCommentatorVolume(_ delta: Int) {
         controller.setVolume(percent: min(100, max(0, controller.volumePercent + delta)))
+        saveCurrentToMemory()
+    }
+
+    private func togglePictureMute() {
+        pictureMuted.toggle()
+        UserDefaults.standard.set(pictureMuted, forKey: "jull.commentator.pictureMuted.v1")
+        if pictureMuted {
+            stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : 0.15
+            stadiumLevel = 0
+        } else {
+            stadiumLevel = stadiumBeforeMute
+        }
+        playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
     }
 
