@@ -82,17 +82,17 @@ jobs:
           p = pathlib.Path("Lume/Views/Player/FullScreenPlayerView.swift")
           s = p.read_text()
           old = """            // JULL: زر المعلّق العربي في البث المباشر (tvOS).
-              #if os(tvOS)
-                  if activeMedia.isLive, !showsCastSurface {
-                      CommentatorOverlay()
-                  }
-              #endif"""
+            #if os(tvOS)
+                if activeMedia.isLive, !showsCastSurface {
+                    CommentatorOverlay()
+                }
+            #endif"""
           new = """            // JULL: زر المعلّق العربي في البث المباشر (Apple TV والآيفون).
-              #if os(tvOS) || os(iOS)
-                  if activeMedia.isLive, !showsCastSurface {
-                      CommentatorOverlay()
-                  }
-              #endif"""
+            #if os(tvOS) || os(iOS)
+                if activeMedia.isLive, !showsCastSurface {
+                    CommentatorOverlay()
+                }
+            #endif"""
           if s.count(old) != 1:
               print(f"ANCHOR FAIL iOS commentator count={s.count(old)}")
               sys.exit(1)
