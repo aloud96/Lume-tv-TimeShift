@@ -12,6 +12,7 @@
 //  استوديو مزامنة في النصف السفلي لا يخفي المباراة، بقنوات عربية
 //  سريعة وعدّادات إيقاف صادقة وإيقاف صورة، من فيديو Arena Live.
 
+import AVFoundation
 import Observation
 import SwiftData
 import SwiftUI
@@ -122,6 +123,13 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     @ObservationIgnored private var watchdogTask: Task<Void, Never>?
     @ObservationIgnored private var pauseStartedAt: Date?
     @ObservationIgnored private var silentSince: Date?
+    /// إيقافنا نحن عند تبديل الوسائط يصل كـ`.stopped` متأخراً؛
+    /// بدونه كان يُحسب سقوطاً فيعيد الاتصال ضد نفسه بلا نهاية
+    /// (نفس حارس `isReloading` في مشغّل الصورة الرئيسي).
+    @ObservationIgnored private var isReloading = false
+    @ObservationIgnored private var playStartedAt: Date?
+    @ObservationIgnored private var hasPlayedOnce = false
+    @ObservationIgnored private var silenceTask: Task<Void, Never>?
 
     override init() {
         super.init()
@@ -135,6 +143,8 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
             guard let self, self.isActive else { return }
             switch state {
             case .playing:
+                self.isReloading = false
+                self.hasPlayedOnce = true
                 self.isPlaying = true
                 self.reconnectAttempt = 0
                 self.silentSince = nil
@@ -142,8 +152,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 self.player.audio?.volume = Int32(self.volumePercent)
                 self.player.audio?.isMuted = self.volumePercent == 0
             case .opening:
+                self.isReloading = false
                 if self.pauseRemaining <= 0 { self.statusText = "جاري الاتصال بالمعلّق…" }
             case .error, .stopped:
+                guard !self.isReloading else { return }
                 if self.pauseRemaining <= 0 {
                     self.isPlaying = false
                     self.scheduleReconnect()
@@ -237,14 +249,22 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// حارس صمت: إن بقي المشغّل بلا تشغيل فعلي أكثر من ٦ ثوانٍ
     /// خارج إيقاف المزامنة، يُعامل كسقوط ويُعاد الاتصال.
     private func startSilenceWatchdog() {
-        Task { [weak self] in
+        silenceTask?.cancel()
+        silenceTask = Task { [weak self] in
             while let self, self.isActive, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard self.isActive else { return }
                 if self.player.isPlaying || self.pauseRemaining > 0 {
                     self.silentSince = nil
                 } else if let since = self.silentSince {
-                    if Date().timeIntervalSince(since) > 6, self.watchdogTask == nil {
+                    // بدء بث TS صوتي قد يحتاج فحصاً وتخزيناً أطول
+                    // من ٦ ثوانٍ؛ قتلُه مبكراً كان يمنع الصوت أبداً.
+                    // مهلة بدء ٢٠ ثانية، وبعد أول تشغيل ٨ ثوانٍ.
+                    let limit: Double = self.hasPlayedOnce ? 8 : 20
+                    let started = self.playStartedAt ?? since
+                    if Date().timeIntervalSince(since) > limit,
+                       Date().timeIntervalSince(started) > limit,
+                       self.watchdogTask == nil {
                         self.silentSince = nil
                         self.scheduleReconnect()
                     }
@@ -268,6 +288,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         // للمزامنة ±20 ثانية.
         offsetSeconds = min(max(initialOffset, -20), 20)
         playStrategy = 0
+        hasPlayedOnce = false
         diagnosticText = ""
         // مصدر خارجي صوتي فقط: لا PiP ولا فك ترميز صورة وهمية،
         // فتسليح الصورة له كان يعلّق VLCKit ويظهر نافذة سوداء.
@@ -354,6 +375,8 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     }
 
     func stop() {
+        isReloading = true
+        silenceTask?.cancel()
         watchdogTask?.cancel()
         watchdogTask = nil
         statusText = ""
@@ -424,6 +447,16 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     }
 
     private func play(url: URL) {
+        isReloading = true
+        playStartedAt = Date()
+        silentSince = nil
+        #if os(iOS) || os(tvOS)
+            // جلسة صوت نشطة قبل بدء VLCKit الثاني، حتى لا يبدأ
+            // بلا مخرج صوت بجانب محرك الصورة.
+            let session = AVAudioSession.sharedInstance()
+            try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try? session.setActive(true, options: [])
+        #endif
         player.stop()
         let media = VLCMedia(url: url)
         #if canImport(UIKit)
@@ -441,13 +474,9 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
             // بلا ترجمة ولا مسار صورة ينتظره المشغّل. عند تكرار
             // الفشل تُدوَّر الطريقة: بلا demux قسري، ثم كاش أوسع.
             media.addOption(":no-spu")
-            if playStrategy < 2 {
-                media.addOption(":demux=ts")
-            }
-            if playStrategy >= 3 {
-                media.addOption(":clock-jitter=0")
-                media.addOption(":clock-synchro=0")
-            }
+            // لا demux قسري ولا ساعة قسرية: فحص libvlc التلقائي
+            // لبث MPEG-TS الصوتي هو المسار المجرّب، وفرضه كان
+            // يعلّق البدء على tvOS.
         }
         // كاش أوسع (10 ثوانٍ) يمنح الإيقاف المؤقت للمزامنة هامشاً
         // أثبت، وجهاز عبدالرحمن 128GB يتحمله بسهولة.
@@ -455,10 +484,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         // لبدء أسرع قبل انتهاء التوكن، واتصال مستمر وتعريف مشغّل
         // VLC نفسه الذي ينجح به فحص الرابط، حتى لا ينجح الاختبار
         // ويفشل التشغيل بمسار مختلف.
-        let cacheMs = isExternalSource ? (playStrategy >= 2 ? 10000 : 3000) : 10000
+        let cacheMs = isExternalSource ? 1500 : 10000
         media.addOption(":network-caching=\(cacheMs)")
         media.addOption(":live-caching=\(cacheMs)")
-        if !(isExternalSource && playStrategy >= 3) {
+        if !isExternalSource {
             media.addOption(":http-reconnect=1")
         }
         media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
@@ -1058,11 +1087,12 @@ struct CommentatorOverlay: View {
                                   ? "arrow.triangle.2.circlepath" : "checkmark.circle.fill")
                             .font(.callout)
                             .foregroundStyle(controller.reconnectAttempt > 0 ? .orange : .green)
-                            .lineLimit(2)
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
                     if !controller.diagnosticText.isEmpty {
                         Text(controller.diagnosticText)
-                            .font(.callout).foregroundStyle(.orange).lineLimit(2)
+                            .font(.callout).foregroundStyle(.orange)
+                            .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer()
