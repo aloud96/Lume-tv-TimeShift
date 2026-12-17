@@ -111,6 +111,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         @ObservationIgnored let videoDrawable = CommentatorVideoDrawable()
     #endif
     @ObservationIgnored private var currentURL: URL?
+    @ObservationIgnored private var isExternalSource = false
     @ObservationIgnored private var delayTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var watchdogTask: Task<Void, Never>?
@@ -156,7 +157,9 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         guard isActive, currentURL != nil, watchdogTask == nil else { return }
         reconnectAttempt += 1
         let backoff = min(pow(2.0, Double(reconnectAttempt - 1)), 15)
-        statusText = "انقطع المعلّق، إعادة اتصال خلال \(Int(backoff)) ث (محاولة \(reconnectAttempt))"
+        statusText = reconnectAttempt >= 5
+            ? "تعذر تشغيل مصدر المعلّق بعد \(reconnectAttempt) محاولات — حدّث الرابط أو جرّب مصدراً آخر، وما زلت أحاول"
+            : "انقطع المعلّق، إعادة اتصال خلال \(Int(backoff)) ث (محاولة \(reconnectAttempt))"
         watchdogTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(backoff))
             guard let self, !Task.isCancelled, self.isActive,
@@ -196,10 +199,11 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         channelName != nil
     }
 
-    func start(name: String, url: URL, initialOffset: Double = 0) {
+    func start(name: String, url: URL, initialOffset: Double = 0, external: Bool = false) {
         delayTask?.cancel()
         channelName = name
         currentURL = url
+        isExternalSource = external
         offsetSeconds = initialOffset
         videoArmed = showVideo
         measuredDelaySeconds = 0
@@ -367,9 +371,15 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         #endif
         // كاش أوسع (10 ثوانٍ) يمنح الإيقاف المؤقت للمزامنة هامشاً
         // أثبت، وجهاز عبدالرحمن 128GB يتحمله بسهولة.
-        media.addOption(":network-caching=10000")
-        media.addOption(":live-caching=10000")
+        // المصادر الخارجية (Anis/FoX) روابط صوتية بتوكن: كاش أقصر
+        // لبدء أسرع قبل انتهاء التوكن، واتصال مستمر وتعريف مشغّل
+        // VLC نفسه الذي ينجح به فحص الرابط، حتى لا ينجح الاختبار
+        // ويفشل التشغيل بمسار مختلف.
+        let cacheMs = isExternalSource ? 3000 : 10000
+        media.addOption(":network-caching=\(cacheMs)")
+        media.addOption(":live-caching=\(cacheMs)")
         media.addOption(":http-reconnect=1")
+        media.addOption(":http-continuous=1")
         media.addOption(":http-user-agent=VLC/3.0.20 LibVLC/3.0.20")
         player.media = media
         player.audio?.volume = Int32(volumePercent)
@@ -1536,7 +1546,7 @@ struct CommentatorOverlay: View {
                 stadiumLevel = saved.stadiumLevel
                 controller.setVolume(percent: saved.commentatorVolume ?? 100)
             }
-            controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0)
+            controller.start(name: source.name, url: url, initialOffset: CommentatorMemory.pairOffset(picture: pictureKey, url: url) ?? saved?.offsetSeconds ?? 0, external: true)
             playerVolume?.setLevel(stadiumLevel)
             saveCurrentToMemory()
             // يبقى الاستوديو مفتوحاً للمزامنة فوراً بعد الاختيار.
