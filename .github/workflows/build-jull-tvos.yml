@@ -2396,6 +2396,52 @@ jobs:
           print("JULL QR first-run step applied")
           PYEOF_QR
 
+      # شاشة المزامنة الأولى على التلفاز: باركود بارز أولاً وبالعربية،
+      # بدل JULL Cloud / Don't Sync بالإنجليزية بلا باركود.
+      - name: JULL barcode first on TV sync setup
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_SYNCSETUP'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Views/Sync/TVSyncSetupView.swift")
+          s = p.read_text()
+          def patch(old, new):
+              global s
+              if s.count(old) != 1:
+                  print(f"ANCHOR FAIL count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
+              s = s.replace(old, new)
+          patch("        @FocusState private var focus: Target?\n",
+                "        @FocusState private var focus: Target?\n"
+                "        @State private var showJULLTransfer = false\n")
+          patch("                header(title: SyncSetupText.title, subtitle: SyncSetupText.subtitle)\n",
+                "                header(title: \"ابدأ بالباركود من آيفونك\", subtitle: \"امسح الرمز من تطبيق JULL على آيفونك لنقل اشتراكك ومفاتيحك ومصادر المعلّق بأمان دون كتابة بالريموت، أو اختر المزامنة بالأسفل.\")\n\n"
+                "                Button {\n"
+                "                    showJULLTransfer = true\n"
+                "                } label: {\n"
+                "                    Label(\"الدخول بالباركود من الآيفون\", systemImage: \"qrcode\")\n"
+                "                }\n"
+                "                .buttonStyle(TVSettingsActionButtonStyle(prominent: true))\n"
+                "                .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n")
+          patch("            .tvSettingsBackground()\n            .onExitCommand(perform: backAction)\n",
+                "            .tvSettingsBackground()\n"
+                "            .fullScreenCover(isPresented: $showJULLTransfer) {\n"
+                "                VStack(alignment: .leading, spacing: 28) {\n"
+                "                    JULLTransferReceiverView()\n"
+                "                    Button(\"رجوع\") { showJULLTransfer = false }\n"
+                "                        .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                }\n"
+                "                .frame(maxWidth: TVSettingsMetrics.contentMaxWidth, alignment: .leading)\n"
+                "                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)\n"
+                "                .padding(.horizontal, 96)\n"
+                "                .padding(.vertical, 72)\n"
+                "                .tvSettingsBackground()\n"
+                "                .onExitCommand { showJULLTransfer = false }\n"
+                "            }\n"
+                "            .onExitCommand(perform: backAction)\n")
+          p.write_text(s)
+          print("JULL TV sync barcode step applied")
+          PYEOF_SYNCSETUP
+
       - name: JULL EPG live programme colour and pair sync memory
         working-directory: lume
         run: |
