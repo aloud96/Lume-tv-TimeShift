@@ -2552,6 +2552,32 @@ jobs:
           print("JULL smart engine step applied")
           PYEOF_SMART
 
+      # اختيار مشغّل الصورة من استوديو المعلّق ينعكس فوراً على
+      # القناة الحالية: الاستوديو يرسل إشعاراً والمضيف يبدّل
+      # محاولة المحرك دون تغيير المشغّل أو طريقة عرضه.
+      - name: JULL picture engine choice from commentator studio
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_ENGINE'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Views/Player/FullScreenPlayerView.swift")
+          s = p.read_text()
+          old = "        .onAppear { beginReviewSession(); beginPreviewAdoption() }\n"
+          new = old + (
+              "        .onReceive(NotificationCenter.default.publisher(for: Notification.Name(\"jull.pictureEngineChoice\"))) { note in\n"
+              "            if let raw = note.userInfo?[\"engine\"] as? String,\n"
+              "               let kind = PlayerEngineKind(rawValue: raw) {\n"
+              "                let order = JULLSmartEngine.order(base: enginePriority, media: activeMedia)\n"
+              "                if let index = order.firstIndex(of: kind) { engineAttempt = index }\n"
+              "            }\n"
+              "        }\n"
+          )
+          if s.count(old) != 1:
+              print(f"ANCHOR FAIL picture engine count={s.count(old)}"); sys.exit(1)
+          p.write_text(s.replace(old, new))
+          print("JULL picture engine step applied")
+          PYEOF_ENGINE
+
       # صفحة ممثل: الضغط على الممثل يعرض أعماله من مكتبة عبدالرحمن أولاً
       # (أفلام ومسلسلات مرتبطة ببيانات الطاقم، دون تكرار النسخ) مع سيرة
       # TMDB مختصرة إن توفرت وفرز بسيط. وحبوب تقييم مدمجة على هيرو
