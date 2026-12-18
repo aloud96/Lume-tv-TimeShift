@@ -1046,35 +1046,9 @@ struct CommentatorOverlay: View {
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 #endif
             }
-            #if os(iOS)
-                // على الآيفون لا يوجد صف تحكم تلفازي، فزر ميكروفون
-                // واضح أسفل الشاشة يفتح لوحة المعلّق والمصادر
-                // الخارجية لإضافة Anis واختباره ثم نقله بالباركود.
-                if !showPanel {
-                    Button {
-                        loadResults()
-                        loadQuickChannels()
-                        controller.armVideoForStudio()
-                        showPanel = true
-                    } label: {
-                        Image(systemName: "mic.fill")
-                            .font(.title3).bold()
-                            .frame(width: 52, height: 52)
-                            .background(Color.black.opacity(0.55), in: Circle())
-                            .overlay(alignment: .topTrailing) {
-                                if controller.isActive {
-                                    Circle().fill(Color.blue)
-                                        .frame(width: 14, height: 14)
-                                        .offset(x: 2, y: -2)
-                                }
-                            }
-                    }
-                    .foregroundStyle(.white)
-                    .padding(.trailing, 18)
-                    .padding(.bottom, 92)
-                    .accessibilityLabel(Text(controller.isActive ? "المعلّق يعمل — فتح لوحة المعلّق" : "إضافة معلّق"))
-                }
-            #endif
+            // على الآيفون زر المعلّق داخل شريط تحكم المشغّل السفلي
+            // نفسه مثل Apple TV: يختفي مع الشريط ويظهر منه، لا
+            // ثابتاً فوق البث. الضغط يرفع openPanelToken فيفتح هنا.
         }
         #if canImport(UIKit)
             .overlay(alignment: showPanel ? .topLeading : pipAlignment) {
