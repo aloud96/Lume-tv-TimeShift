@@ -2672,7 +2672,9 @@ jobs:
 
       # تجربة مزامنة حية: مراحل وعدادات صادقة وبوسترات تظهر تدريجياً
       # ونصائح قصيرة وإلغاء آمن، بدل حلقة تقدم صامتة.
-      - name: JULL live sync experience
+      # ثيم مزامنة جديد كامل بهوية JULL وبالعربية، يعمل في الخلفية
+      # دون حبس التصفح، ويفتح من زر المزامنة في الشريط العلوي.
+      - name: JULL sync theme, background sync and top-bar button
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSyncExperience.swift ]; then
@@ -2683,14 +2685,107 @@ jobs:
           echo "JULLSyncExperience copied"
           python3 - <<'PYEOF_SYNC'
           import pathlib, sys
-          p = pathlib.Path("Lume/Views/Components/Library/SyncAwareEmptyState.swift")
-          s = p.read_text()
-          old = "            LibrarySyncingPlaceholder(progress: running.progress)\n"
-          new = "            JULLLiveSyncView(progress: running.progress)\n"
-          if s.count(old) != 1:
-              print(f"ANCHOR FAIL sync placeholder count={s.count(old)}"); sys.exit(1)
-          p.write_text(s.replace(old, new))
-          print("JULL live sync step applied")
+          def patch(path, old, new):
+              p = pathlib.Path(path)
+              s = p.read_text()
+              if s.count(old) != 1:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # تبويب فارغ أثناء المزامنة: مختصر لا يحبس، والتفاصيل من الزر.
+          patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
+                "            LibrarySyncingPlaceholder(progress: running.progress)\n",
+                "            JULLLiveSyncView(progress: running.progress)\n")
+          # سطر الخطوة بالعربية في كل الأسطح.
+          patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
+                "                Text(step.title)\n",
+                "                Text(JULLSyncText.stepTitle(step))\n")
+          patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
+                '                Text(verbatim: "\(String(localized: step.title)) · \(detail)")\n',
+                "                Text(verbatim: JULLSyncText.line(progress))\n")
+          patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
+                '            Text("Syncing")\n',
+                '            Text("جارية المزامنة…")\n')
+
+          # المزامنة في الخلفية: لا تحبس تبويباً بشاشتها أثناء الاستيراد
+          # الأول؛ المحتوى الجاهز يظهر والباقي يصل تباعاً.
+          patch("Lume/Views/Movies/MoviesView.swift",
+                "                } else if layout.isEmpty || autoSyncQueue?.isFirstImportAwaiting(.movies, in: scope) == true {\n",
+                "                } else if layout.isEmpty {\n")
+          patch("Lume/Views/Series/SeriesView.swift",
+                "                } else if layout.isEmpty || autoSyncQueue?.isFirstImportAwaiting(.series, in: scope) == true {\n",
+                "                } else if layout.isEmpty {\n")
+          patch("Lume/Views/LiveTV/LiveTVView.swift",
+                "                } else if categories.isEmpty || sourceHasNoLiveChannels\n"
+                "                    || autoSyncQueue?.isFirstImportAwaiting(.liveStreams, in: catalogScope) == true\n",
+                "                } else if categories.isEmpty || sourceHasNoLiveChannels\n")
+
+          # زر المزامنة في الشريط العلوي دائماً على tvOS، وضغطه يعرض
+          # ثيم المزامنة الجديد في أي حالة.
+          patch("Lume/Views/MainTabView.swift",
+                "            selection == .sync || autoSyncQueue.isBusy || autoSyncQueue.recentFailure() != nil\n",
+                "            true\n")
+
+          # شاشة المزامنة نفسها هي الثيم الجديد على المنصتين.
+          tv = pathlib.Path("Lume/Views/Sync/SyncActivityView+TV.swift")
+          if "extension SyncActivityView" not in tv.read_text():
+              print("ANCHOR FAIL tv sync extension"); sys.exit(1)
+          tv.write_text(
+              "// ثيم مزامنة JULL الجديد على tvOS: عرض فقط، والمزامنة\n"
+              "// تعمل في الخلفية وإغلاق الشاشة لا يوقفها.\n\n"
+              "#if os(tvOS)\n\n"
+              "    import SwiftUI\n\n"
+              "    extension SyncActivityView {\n"
+              "        var content: some View {\n"
+              "            JULLSyncThemeView(\n"
+              "                progress: progress,\n"
+              "                phase: jullPhase,\n"
+              "                jobName: job?.name,\n"
+              "                upNextNames: queue?.upNext.map(\\.name) ?? [],\n"
+              "                onClose: close,\n"
+              "                onStop: stopSync,\n"
+              "                onRetry: retry\n"
+              "            )\n"
+              "        }\n"
+              "    }\n\n"
+              "#endif\n")
+
+          act = pathlib.Path("Lume/Views/Sync/SyncActivityView.swift")
+          s = act.read_text()
+          marker = "// MARK: - iOS / macOS / visionOS\n"
+          if s.count(marker) != 1:
+              print(f"ANCHOR FAIL sync activity marker count={s.count(marker)}"); sys.exit(1)
+          head = s[:s.index(marker)]
+          # محوّل الحالة للثيم الجديد، بجانب تعريف الحالة الأصلية.
+          anchor = "    func retry() {\n        queue?.retryRecent(context: modelContext)\n    }\n"
+          if head.count(anchor) != 1:
+              print("ANCHOR FAIL sync retry"); sys.exit(1)
+          head = head.replace(anchor, anchor +
+              "\n    var jullPhase: JULLSyncPhase {\n"
+              "        switch phase {\n"
+              "        case .syncing: .syncing\n"
+              "        case .finished: .finished\n"
+              "        case let .failed(message): .failed(message)\n"
+              "        case .idle: .idle\n"
+              "        }\n"
+              "    }\n")
+          act.write_text(head + marker + "\n"
+              "#if !os(tvOS)\n\n"
+              "    extension SyncActivityView {\n"
+              "        var content: some View {\n"
+              "            JULLSyncThemeView(\n"
+              "                progress: progress,\n"
+              "                phase: jullPhase,\n"
+              "                jobName: job?.name,\n"
+              "                upNextNames: queue?.upNext.map(\\.name) ?? [],\n"
+              "                onClose: close,\n"
+              "                onStop: stopSync,\n"
+              "                onRetry: retry\n"
+              "            )\n"
+              "        }\n"
+              "    }\n\n"
+              "#endif\n")
+          print("JULL sync theme step applied")
           PYEOF_SYNC
 
       # زر باركود واضح في شاشة إضافة الاشتراك الأولى على tvOS يفتح
@@ -3001,6 +3096,235 @@ jobs:
           ])
           print("JULL Chillio ratings votes + play arrangement step applied")
           PYEOF_CHILLIO
+
+      # وسوم الأفلام والمسلسلات بهوية JULL وبالعربية: جاهزة وجديدة،
+      # اختيار متعدد، ضغطة مطولة، حفظ محلي وتصفية حسب الوسم.
+      - name: JULL movie and series tags
+        working-directory: lume
+        run: |
+          if [ ! -f patches/JULLTags.swift ]; then
+            echo "ERROR: patches/JULLTags.swift missing" >&2
+            exit 1
+          fi
+          cp patches/JULLTags.swift Lume/Views/Components/Cards/JULLTags.swift
+          echo "JULLTags copied"
+          python3 - <<'PYEOF_TAGS'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path)
+              s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # قائمة الضغطة المطولة تحمل «الوسوم…» مع بقية الإجراءات.
+          menu = pathlib.Path("Lume/Views/Components/Cards/MediaFavoriteMenu.swift")
+          s = menu.read_text()
+          start = s.index("    func mediaFavoriteMenu(")
+          end = s.index("extension View {\n    /// The favorite menu for a detail-screen")
+          new_func = (
+              "    func mediaFavoriteMenu(\n"
+              "        isFavorite: @escaping () -> Bool,\n"
+              "        onToggleFavorite: @escaping () -> Void,\n"
+              "        onRemoveFromRecents: (() -> Void)? = nil,\n"
+              "        onVote: ((RecommendationVote) -> Void)? = nil,\n"
+              "        tagKey: (() -> (key: String, title: String)?)? = nil\n"
+              "    ) -> some View {\n"
+              "        modifier(JULLMediaMenuModifier(\n"
+              "            isFavorite: isFavorite,\n"
+              "            onToggleFavorite: {\n"
+              "                onToggleFavorite()\n"
+              "                favoriteToggleFeedback()\n"
+              "            },\n"
+              "            onRemoveFromRecents: onRemoveFromRecents,\n"
+              "            onVote: onVote,\n"
+              "            tagKey: tagKey\n"
+              "        ))\n"
+              "    }\n"
+              "}\n\n"
+          )
+          menu.write_text(s[:start] + new_func + s[end:])
+
+          generic_key = ("tagKey: { (key: \"\\(item is Movie ? \"movie\" : \"series\"):\\(item.id)\", "
+                         "title: (item as? Movie)?.name ?? (item as? Series)?.name ?? \"\") }")
+          # شبكات التصنيفات وصفوف المعاينة.
+          patch("Lume/Views/Components/Library/CategoryContentGrid.swift",
+                "                            isFavorite: { favoriteMenu?.isFavorite(item) ?? item.isFavorite },\n"
+                "                            onToggleFavorite: { toggleFavorite(item) }\n",
+                "                            isFavorite: { favoriteMenu?.isFavorite(item) ?? item.isFavorite },\n"
+                "                            onToggleFavorite: { toggleFavorite(item) },\n"
+                f"                            {generic_key}\n")
+          patch("Lume/Views/Components/Library/CategoryContentGrid.swift",
+                "                                isFavorite: { favoriteMenu?.isFavorite(item) ?? item.isFavorite },\n"
+                "                                onToggleFavorite: { toggleFavorite(item) }\n",
+                "                                isFavorite: { favoriteMenu?.isFavorite(item) ?? item.isFavorite },\n"
+                "                                onToggleFavorite: { toggleFavorite(item) },\n"
+                f"                                {generic_key}\n")
+          patch("Lume/Views/Components/Library/LibraryCollectionRows.swift",
+                "                            onRemoveFromRecents: removeAction.map { action in { action(item) } }\n",
+                "                            onRemoveFromRecents: removeAction.map { action in { action(item) } },\n"
+                f"                            {generic_key}\n")
+          # صفوف الرئيسية.
+          patch("Lume/Views/Home/HomeRows.swift",
+                "                onVote: voteAction\n",
+                "                onVote: voteAction,\n"
+                "                tagKey: { (key: item.id.hasPrefix(\"movie-\") ? \"movie:\\(item.id.dropFirst(6))\" : \"series:\\(item.id.dropFirst(7))\", title: item.title) }\n")
+          # البحث.
+          patch("Lume/Views/SearchView.swift",
+                                        "                                        onToggleFavorite: { toggleFavorite(movie) }\n",
+                                        "                                        onToggleFavorite: { toggleFavorite(movie) },\n"
+                                        "                                        tagKey: { (key: \"movie:\\(movie.id)\", title: movie.name) }\n")
+          patch("Lume/Views/SearchView.swift",
+                                        "                                        onToggleFavorite: { toggleFavorite(series) }\n",
+                                        "                                        onToggleFavorite: { toggleFavorite(series) },\n"
+                                        "                                        tagKey: { (key: \"series:\\(series.id)\", title: series.name) }\n")
+
+          # صف الوسوم تحت أزرار التشغيل في شاشات التفاصيل الأربع.
+          patch("Lume/Views/TV/TVMovieDetailView.swift",
+                "                    showsTitle: true,\n"
+                "                    action: toggleWatched\n"
+                "                )\n",
+                "                    showsTitle: true,\n"
+                "                    action: toggleWatched\n"
+                "                )\n"
+                "                JULLTagChipsRow(titleKey: \"movie:\\(movie.id)\", title: movie.name)\n")
+          patch("Lume/Views/TV/TVSeriesDetailView.swift",
+                "                        showsTitle: true,\n"
+                "                        action: { toggleWatched(episode) }\n"
+                "                    )\n"
+                "                }\n",
+                "                        showsTitle: true,\n"
+                "                        action: { toggleWatched(episode) }\n"
+                "                    )\n"
+                "                }\n"
+                "                JULLTagChipsRow(titleKey: \"series:\\(series.id)\", title: series.name)\n")
+          patch("Lume/Views/Movies/MovieDetailView.swift",
+                "            .buttonStyle(.bordered)\n"
+                "            .controlSize(.large)\n"
+                "        }\n",
+                "            .buttonStyle(.bordered)\n"
+                "            .controlSize(.large)\n"
+                "            JULLTagChipsRow(titleKey: \"movie:\\(movie.id)\", title: movie.name)\n"
+                "        }\n")
+          patch("Lume/Views/Series/SeriesDetailView+Sources.swift",
+                "                .buttonStyle(.bordered)\n"
+                "                .controlSize(.large)\n"
+                "            }\n",
+                "                .buttonStyle(.bordered)\n"
+                "                .controlSize(.large)\n"
+                "            }\n"
+                "            JULLTagChipsRow(titleKey: \"series:\\(series.id)\", title: series.name)\n")
+          print("JULL tags step applied")
+          PYEOF_TAGS
+
+      # تركيز الريموت في القنوات والدليل: نزول وصعود سلس قناة قناة بلا
+      # قفز للخلف أو عودة مفاجئة لصف فوق عند آخر القائمة أو التمرير الطويل.
+      - name: JULL smooth channel focus up and down
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_FOCUS'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path)
+              s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # 1) قائمة التصنيفات: التمرير الطويل/السريع يمر بالتركيز عبر nil
+          # أو مؤشر التمرير السريع، فكان الرجوع لصف يُقرأ دخولاً جديداً
+          # ويُقفز بالتركيز إلى الصف المختار فوق. أي عودة خلال ثوانٍ من
+          # آخر تركيز داخل القائمة استمرارٌ للحركة نفسها لا دخول جديد.
+          rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
+          patch(rail,
+                "        @State private var exitCheck: Task<Void, Never>?\n",
+                "        @State private var exitCheck: Task<Void, Never>?\n"
+                "        /// آخر لحظة كان التركيز فيها على صف داخل القائمة؛ العودة\n"
+                "        /// السريعة بعد تمرير طويل استمرار لا دخول جديد.\n"
+                "        @State private var lastInsideFocusAt: Date?\n")
+          patch(rail,
+                "            if !railOwnsFocus {\n"
+                "                onFocusChange(true)\n"
+                "            }\n"
+                "            if !railOwnsFocus, !masksFocus, let selectedID, newValue != selectedID {\n",
+                "            let continuation = lastInsideFocusAt.map { Date().timeIntervalSince($0) < 3 } ?? false\n"
+                "            lastInsideFocusAt = Date()\n"
+                "            if continuation { railOwnsFocus = true }\n"
+                "            if !railOwnsFocus {\n"
+                "                onFocusChange(true)\n"
+                "            }\n"
+                "            if !railOwnsFocus, !continuation, !masksFocus, let selectedID, newValue != selectedID {\n")
+
+          # 2) قائمة القنوات: تحميل الصفحة التالية قبل بلوغ آخر صف مرئي
+          # باثني عشر صفاً، فلا يقف التركيز على حافة تُبنى تحته الصفوف.
+          channels = "Lume/Views/LiveTV/LiveTVTVComponents.swift"
+          patch(channels,
+                "                        ForEach(visible) { stream in\n",
+                "                        ForEach(Array(visible.enumerated()), id: \\.element.id) { index, stream in\n")
+          patch(channels,
+                "                                if stream.id == visible.last?.id, visibleCount < channels.count {\n",
+                "                                if index >= visible.count - 12, visibleCount < channels.count {\n")
+
+          # 3) الدليل: كل ضغطة تُحفظ في طابور وتُنفذ بالترتيب قناة قناة،
+          # فلا تضيع ضغطة سريعة ولا تتقدم أخرى عليها.
+          strip = "Lume/Views/LiveTV/EPG/EPGFocusStrip.swift"
+          patch(strip,
+                "            private var moveConsumed = false\n",
+                "            private var moveConsumed = false\n"
+                "            /// ضغطات الاتجاه بانتظار التنفيذ بالترتيب نفسه.\n"
+                "            private var pendingMoves: [MoveCommandDirection] = []\n"
+                "            private var drainingMoves = false\n")
+          patch(strip,
+                "                walksOut = false\n"
+                "                moveConsumed = true\n"
+                "                Task { @MainActor in\n"
+                "                    self.moveConsumed = false\n"
+                "                    self.onMove?(direction)\n"
+                "                }\n"
+                "                return false\n",
+                "                walksOut = false\n"
+                "                moveConsumed = true\n"
+                "                pendingMoves.append(direction)\n"
+                "                if !drainingMoves {\n"
+                "                    drainingMoves = true\n"
+                "                    Task { @MainActor in\n"
+                "                        while !self.pendingMoves.isEmpty {\n"
+                "                            let next = self.pendingMoves.removeFirst()\n"
+                "                            self.moveConsumed = false\n"
+                "                            self.onMove?(next)\n"
+                "                            await Task.yield()\n"
+                "                        }\n"
+                "                        self.drainingMoves = false\n"
+                "                    }\n"
+                "                }\n"
+                "                return false\n")
+
+          # 4) تمرير الدليل يُحسب من آخر هدف مطلوب (mirror) لا من الإزاحة
+          # المقاسة أثناء الحركة، فلا يرجع الهدف للخلف عند الضغط المتتابع،
+          # ولا يُعاد إطلاق تمرير لنفس الهدف فيقطع حركته.
+          scroller = "Lume/Views/LiveTV/EPG/EPGGridScroller.swift"
+          patch(scroller,
+                "            target.y = rowScrollTarget(rowIndex, currentY: target.y)\n"
+                "            clampAndScroll(to: target)\n"
+                "        }\n\n"
+                "        private func ensureRowVisible(_ rowIndex: Int) {\n"
+                "            guard sync.viewport.height > 0 else { return }\n"
+                "            var target = sync.offset\n"
+                "            target.y = rowScrollTarget(rowIndex, currentY: target.y)\n",
+                "            target.y = rowScrollTarget(rowIndex, currentY: sync.mirror.y)\n"
+                "            clampAndScroll(to: target)\n"
+                "        }\n\n"
+                "        private func ensureRowVisible(_ rowIndex: Int) {\n"
+                "            guard sync.viewport.height > 0 else { return }\n"
+                "            var target = sync.offset\n"
+                "            target.y = rowScrollTarget(rowIndex, currentY: sync.mirror.y)\n")
+          patch(scroller,
+                "            let target = clampedOffset(point)\n"
+                "            if target != sync.offset {\n",
+                "            let target = clampedOffset(point)\n"
+                "            if target != sync.mirror {\n")
+          print("JULL smooth channel focus step applied")
+          PYEOF_FOCUS
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
