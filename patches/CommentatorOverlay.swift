@@ -848,20 +848,21 @@ enum ExternalAudioStore {
     }
 }
 
-/// لوحة ألوان JULL بأسلوب Apple الأصلي الذي اختاره عبدالرحمن:
-/// أسود ورمادي نظامي مثل تطبيق Apple TV ومشغّل أفلام Apple،
-/// تركيز أبيض يكبر بهدوء، وبلا لمسة زرقاء زجاجية. تعتيمات
-/// ثابتة بلا blur حي فوق فيديو 4K HDR حتى لا يثقل التنقل.
+/// ثيم قائمة المعلّق الذي اختاره عبدالرحمن: «عمود يسار بلون
+/// المباراة الحي» — أخضر ملعب عميق حي يهدأ إلى أسود مزرقّ،
+/// لمسة ليمونية للمؤشرات والمختار، وتركيز أبيض واضح يكبر
+/// بهدوء. تعتيمات ثابتة بلا blur حي فوق فيديو 4K HDR حتى
+/// لا يثقل التنقل ولا يشتّت أثناء المزامنة.
 private enum JULLAppleStyle {
-    /// أزرق نظامي خفيف للمؤشرات فقط، لا لتلوين البطاقات.
-    static let accent = Color(.sRGB, red: 10 / 255, green: 132 / 255, blue: 1)
-    /// رمادي لوحات Apple الداكن (#1C1C1E) إلى أسود نقي.
-    static let panelTop = Color(.sRGB, red: 28 / 255, green: 28 / 255, blue: 30 / 255, opacity: 0.97)
-    static let panelBottom = Color.black.opacity(0.97)
+    /// ليموني حي للمؤشرات فقط، لا لتلوين البطاقات كلها.
+    static let accent = Color(.sRGB, red: 163 / 255, green: 230 / 255, blue: 53 / 255)
+    /// أخضر ملعب عميق في الأعلى إلى أسود مزرقّ في الأسفل.
+    static let panelTop = Color(.sRGB, red: 6 / 255, green: 61 / 255, blue: 38 / 255, opacity: 0.97)
+    static let panelBottom = Color(.sRGB, red: 3 / 255, green: 18 / 255, blue: 20 / 255, opacity: 0.97)
     static let chipFill = Color.white.opacity(0.10)
-    static let chipBorder = Color.white.opacity(0.08)
-    /// المختار رمادي فاتح محايد مثل أزرار Apple، لا أزرق.
-    static let selectedFill = Color.white.opacity(0.28)
+    static let chipBorder = Color.white.opacity(0.10)
+    /// المختار ليموني هادئ يليق بأجواء المباراة.
+    static let selectedFill = Color(.sRGB, red: 101 / 255, green: 163 / 255, blue: 13 / 255, opacity: 0.55)
 }
 
 /// نمط أزرار لوحة المعلّق بأسلوب Apple: بطاقة رمادية ناعمة
@@ -1235,7 +1236,7 @@ struct CommentatorOverlay: View {
         )
         .overlay {
             RoundedRectangle(cornerRadius: 32, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                .strokeBorder(JULLAppleStyle.accent.opacity(0.35), lineWidth: 1)
         }
         .shadow(color: .black.opacity(0.45), radius: 36, y: 18)
         #if os(tvOS)
