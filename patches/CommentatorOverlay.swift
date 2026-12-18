@@ -939,6 +939,26 @@ struct CommentatorOverlay: View {
     @FocusState private var panelFocus: PanelFocus?
     @State private var chrome = CommentatorChromeState.shared
 
+    // أعمدة شبكات الاستوديو: أضيق على الآيفون حتى تبقى الأزرار
+    // كاملة داخل عمود المعلّق، وأوسع على Apple TV.
+    #if os(iOS)
+        private let engineGridCount = 2
+        private let offsetGridCount = 3
+        private let presetGridCount = 2
+        private let bottomGridCount = 1
+        private let rowIconWidth: CGFloat = 56
+        private let rowIconHeight: CGFloat = 42
+        private let rowPadding: CGFloat = 12
+    #else
+        private let engineGridCount = 3
+        private let offsetGridCount = 5
+        private let presetGridCount = 4
+        private let bottomGridCount = 3
+        private let rowIconWidth: CGFloat = 88
+        private let rowIconHeight: CGFloat = 56
+        private let rowPadding: CGFloat = 22
+    #endif
+
 
     /// اسم نظيف للعرض فقط: يحذف بادئات المزوّد مثل ### وF: وTR|
     /// دون لمس الاسم الأصلي في قاعدة البيانات أو البحث أو الذاكرة.
@@ -958,61 +978,98 @@ struct CommentatorOverlay: View {
 
     /// عنوان قسم بهوية JULL: أيقونة في بلاطة هادئة وعنوان وشرح قصير.
     private func sectionHeader(_ title: String, _ subtitle: String, systemImage: String) -> some View {
-        HStack(spacing: 16) {
+        #if os(iOS)
+            let tile: CGFloat = 40
+        #else
+            let tile: CGFloat = 52
+        #endif
+        return HStack(spacing: 12) {
             Image(systemName: systemImage)
-                .font(.title3).bold()
-                .frame(width: 52, height: 52)
-                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .font(.headline).bold()
+                .frame(width: tile, height: tile)
+                .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3).bold().lineLimit(1)
-                Text(subtitle).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                Text(title).font(.headline).bold()
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// منزلق صوت بصري مع زري ناقص/زائد واضحين للريموت، بلا تداخل.
+    /// على الآيفون صفان (عنوان ونسبة، ثم ناقص ومنزلق وزائد) حتى
+    /// لا يفيض الصف عن عمود المعلّق الضيق.
     private func volumeRow(title: String, systemImage: String, percent: Int,
                            minus: @escaping () -> Void, plus: @escaping () -> Void) -> some View {
-        #if os(iOS)
-            let labelWidth: CGFloat = 150
-        #else
-            let labelWidth: CGFloat = 230
-        #endif
-        return HStack(spacing: 18) {
-            Label(title, systemImage: systemImage)
-                .font(.headline).lineLimit(1)
-                .frame(width: labelWidth, alignment: .leading)
-            Button { minus() } label: {
-                Image(systemName: "minus").font(.headline).bold()
-                    .frame(width: 64, height: 52)
+        let bar = GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.16))
+                Capsule().fill(Color.white.opacity(0.9))
+                    .frame(width: geo.size.width * CGFloat(min(max(percent, 0), 100)) / 100)
             }
-            .buttonStyle(CommentatorFocusButtonStyle())
-            GeometryReader { geo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.16))
-                    Capsule().fill(Color.white.opacity(0.9))
-                        .frame(width: geo.size.width * CGFloat(min(max(percent, 0), 100)) / 100)
+        }
+        .frame(height: 10)
+        #if os(iOS)
+            return AnyView(VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Label(title, systemImage: systemImage)
+                        .font(.headline).lineLimit(1).minimumScaleFactor(0.85)
+                    Spacer(minLength: 0)
+                    Text("\(percent)٪")
+                        .font(.headline).monospacedDigit().lineLimit(1)
+                }
+                HStack(spacing: 12) {
+                    Button { minus() } label: {
+                        Image(systemName: "minus").font(.headline).bold()
+                            .frame(width: 52, height: 44)
+                    }
+                    .buttonStyle(CommentatorFocusButtonStyle())
+                    bar
+                    Button { plus() } label: {
+                        Image(systemName: "plus").font(.headline).bold()
+                            .frame(width: 52, height: 44)
+                    }
+                    .buttonStyle(CommentatorFocusButtonStyle())
                 }
             }
-            .frame(height: 10)
-            Button { plus() } label: {
-                Image(systemName: "plus").font(.headline).bold()
-                    .frame(width: 64, height: 52)
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous)))
+        #else
+            return AnyView(HStack(spacing: 18) {
+                Label(title, systemImage: systemImage)
+                    .font(.headline).lineLimit(1)
+                    .frame(width: 230, alignment: .leading)
+                Button { minus() } label: {
+                    Image(systemName: "minus").font(.headline).bold()
+                        .frame(width: 64, height: 52)
+                }
+                .buttonStyle(CommentatorFocusButtonStyle())
+                bar
+                Button { plus() } label: {
+                    Image(systemName: "plus").font(.headline).bold()
+                        .frame(width: 64, height: 52)
+                }
+                .buttonStyle(CommentatorFocusButtonStyle())
+                Text("\(percent)٪")
+                    .font(.headline).monospacedDigit().lineLimit(1)
+                    .frame(width: 76, alignment: .trailing)
             }
-            .buttonStyle(CommentatorFocusButtonStyle())
-            Text("\(percent)٪")
-                .font(.headline).monospacedDigit().lineLimit(1)
-                .frame(width: 76, alignment: .trailing)
-        }
-        .padding(.horizontal, 20).padding(.vertical, 12)
-        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.horizontal, 20).padding(.vertical, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous)))
+        #endif
     }
 
     private func syncButton(_ title: String, selected: Bool = false,
                             action: @escaping () -> Void) -> some View {
         Button(title, action: action)
-            .font(.headline).lineLimit(1)
+            .font(.headline).lineLimit(1).minimumScaleFactor(0.75)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
             .buttonStyle(CommentatorFocusButtonStyle(selected: selected))
@@ -1031,15 +1088,19 @@ struct CommentatorOverlay: View {
                     // عمودي في الجهة اليسرى والبث ظاهر بجانبه، لا
                     // لوحة سفلية. الاتجاه مثبّت يساراً وداخل القائمة
                     // يبقى عربياً RTL.
-                    HStack(spacing: 0) {
-                        panel
-                            .environment(\.layoutDirection, .rightToLeft)
-                        Spacer(minLength: 0)
+                    GeometryReader { geo in
+                        HStack(spacing: 0) {
+                            // عرض يترك البث ظاهراً بجانبه في العمودي
+                            // والأفقي، ولا يتجاوز الشاشة أبداً.
+                            panel(width: min(360, max(280, geo.size.width * 0.86)))
+                                .environment(\.layoutDirection, .rightToLeft)
+                            Spacer(minLength: 0)
+                        }
+                        .environment(\.layoutDirection, .leftToRight)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                        .padding(.leading, 12)
+                        .padding(.vertical, 12)
                     }
-                    .environment(\.layoutDirection, .leftToRight)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .padding(.leading, 12)
-                    .padding(.vertical, 12)
                     .transition(.move(edge: .leading).combined(with: .opacity))
                 #else
                     // قائمة جانبية عمودية في الجهة اليسرى تحديداً
@@ -1047,7 +1108,7 @@ struct CommentatorOverlay: View {
                     // ويزامن. الاتجاه مثبّت يساراً مهما كانت لغة
                     // الجهاز، وداخل القائمة يبقى عربياً RTL.
                     HStack(spacing: 0) {
-                        panel
+                        panel(width: 700)
                             .environment(\.layoutDirection, .rightToLeft)
                         Spacer(minLength: 0)
                     }
@@ -1092,6 +1153,13 @@ struct CommentatorOverlay: View {
             }
         #endif
         .onAppear {
+            // كتم محفوظ من جلسة سابقة ينعكس فوراً على صوت الصورة،
+            // لا يبقى اسماً في الزر والصوت مسموع.
+            if pictureMuted {
+                stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : 0.15
+                stadiumLevel = 0
+                playerVolume?.setLevel(0)
+            }
             recents = CommentatorMemory.recents
             if autoResume, !controller.isActive, let last = recents.first {
                 pickRecent(last)
@@ -1140,20 +1208,27 @@ struct CommentatorOverlay: View {
 
     // MARK: - اللوحة
 
-    private var panel: some View {
-        VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 16) {
+    private func panel(width: CGFloat) -> some View {
+        #if os(iOS)
+            let inset: CGFloat = 16
+        #else
+            let inset: CGFloat = 32
+        #endif
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 12) {
                 Label("استوديو مزامنة المعلّق", systemImage: "waveform")
-                    .font(.title2).bold()
-                    .lineLimit(1)
-                Spacer()
+                    .font(.title3).bold()
+                    .lineLimit(2).minimumScaleFactor(0.85)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 Button("إغلاق") { showPanel = false }
-                    .font(.headline)
-                    .padding(.horizontal, 22)
-                    .padding(.vertical, 12)
+                    .font(.headline).lineLimit(1)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                     .buttonStyle(CommentatorFocusButtonStyle())
                     .focused($panelFocus, equals: .close)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             ScrollViewReader { proxy in
                 ScrollView(showsIndicators: false) {
@@ -1174,7 +1249,9 @@ struct CommentatorOverlay: View {
                         externalSection
                     }
                     .padding(.vertical, 4)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // عرض المحتوى مثبّت داخل العمود: أوسع صف لا
+                    // يوسّع العمود ولا يفيض عن حدوده يميناً ويساراً.
+                    .frame(width: width - inset * 2, alignment: .leading)
                     .id("studioTop")
                 }
                 .onChange(of: controller.channelName) { _, name in
@@ -1184,18 +1261,10 @@ struct CommentatorOverlay: View {
                 }
             }
         }
-        .padding(32)
-        #if os(tvOS)
-            // عمود جانبي بعرض ثابت وارتفاع الشاشة تقريباً، والبث
-            // ظاهر في بقية الشاشة للمقارنة والمزامنة.
-            .frame(width: 700)
-            .frame(maxHeight: .infinity)
-        #else
-            // عمود يسار على الآيفون أيضاً: عرض ثابت يناسب الوضعين
-            // وارتفاع الشاشة، والبث ظاهر في بقية الشاشة.
-            .frame(width: 360)
-            .frame(maxHeight: .infinity)
-        #endif
+        .padding(inset)
+        .frame(width: width)
+        .frame(maxHeight: .infinity)
+        .clipped()
         .background(
             LinearGradient(
                 colors: [JULLAppleStyle.panelTop, JULLAppleStyle.panelBottom],
@@ -1260,7 +1329,7 @@ struct CommentatorOverlay: View {
         VStack(alignment: .leading, spacing: 20) {
             sectionHeader("المشغّلات", "مشغّل الصورة ومشغّل صوت المعلّق", systemImage: "play.rectangle.on.rectangle")
             Text("مشغّل الصورة").font(.headline).lineLimit(1)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: engineGridCount), spacing: 12) {
                 ForEach(PlayerEngineKind.available) { kind in
                     syncButton(kind.displayName, selected: !smartEngineOn && pictureEngineRaw == kind.rawValue) {
                         choosePictureEngine(kind)
@@ -1294,24 +1363,28 @@ struct CommentatorOverlay: View {
     private var activeSection: some View {
         VStack(alignment: .leading, spacing: 20) {
             sectionHeader("المعلّق الحالي", "المزامنة والصوت أثناء المشاهدة", systemImage: "waveform")
-            HStack(spacing: 18) {
+            HStack(spacing: 12) {
                 Image(systemName: controller.isExternalSource ? "antenna.radiowaves.left.and.right" : "tv")
-                    .font(.title2)
-                    .frame(width: 76, height: 60)
+                    .font(.title3)
+                    .frame(width: rowIconWidth, height: rowIconHeight)
                     .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(cleanDisplayName(controller.channelName ?? ""))
-                        .font(.title3.weight(.semibold)).lineLimit(2)
+                        .font(.headline.weight(.semibold)).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity, alignment: .leading)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(String(format: "%+.2f ث", controller.offsetSeconds))
-                        .font(.title3).bold().monospacedDigit().lineLimit(1)
+                        .font(.headline).bold().monospacedDigit().lineLimit(1)
                     Text("فرق مقاس \(String(format: "%.2f", controller.measuredDelaySeconds)) ث")
-                        .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                        .multilineTextAlignment(.trailing)
                 }
+                .fixedSize(horizontal: true, vertical: false)
             }
-            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
             .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
 
             // الحالة والتشخيص بعرض الاستوديو كاملاً أسفل البطاقة،
@@ -1335,18 +1408,18 @@ struct CommentatorOverlay: View {
             if controller.pauseRemaining > 0 {
                 Label("المعلّق متوقف للمزامنة: يعود خلال \(String(format: "%.1f", controller.pauseRemaining)) ث",
                       systemImage: "timer")
-                    .font(.headline).lineLimit(1)
+                    .font(.headline).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 18).padding(.vertical, 12)
                     .background(JULLAppleStyle.selectedFill, in: Capsule())
             }
             if picturePauseRemaining > 0 {
-                HStack(spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     Label("الصورة متوقفة: تعود خلال \(String(format: "%.1f", picturePauseRemaining)) ث",
                           systemImage: "pause.circle.fill")
-                        .font(.headline).lineLimit(1)
-                    Spacer()
+                        .font(.headline).lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                     syncButton("استئناف الصورة الآن") { cancelPicturePause(resume: true) }
-                        .frame(width: 280)
                 }
             }
             if let picturePauseMessage {
@@ -1354,7 +1427,7 @@ struct CommentatorOverlay: View {
             }
 
             Text("ضبط فرق التوقيت").font(.headline).lineLimit(1)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 5), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: offsetGridCount), spacing: 10) {
                 ForEach(Array([-5.0, -1.0, -0.5, -0.25, -0.1].enumerated()), id: \.offset) { index, delta in
                     syncButton(String(format: "%+.2f ث", delta)) {
                         controller.shift(by: delta); saveCurrentToMemory()
@@ -1374,7 +1447,7 @@ struct CommentatorOverlay: View {
             }
 
             Text("إيقاف الصورة للمزامنة").font(.headline).lineLimit(1)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 4), spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
                 ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { seconds in
                     syncButton(String(format: "%.0f ث", seconds)) { pausePicture(seconds: seconds) }
                         .disabled(picturePauseRemaining > 0)
@@ -1412,17 +1485,16 @@ struct CommentatorOverlay: View {
                 }
             }
 
-            HStack(spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: bottomGridCount), spacing: 12) {
                 syncButton("متوازن") {
                     controller.setVolume(percent: 100)
-                    stadiumLevel = 0.15
-                    playerVolume?.setLevel(stadiumLevel)
+                    applyStadiumLevel(0.15)
                     saveCurrentToMemory()
                 }
                 Button("تطبيق المزامنة وإغلاق") {
                     saveCurrentToMemory(); showPanel = false
                 }
-                .font(.headline).lineLimit(1)
+                .font(.headline).lineLimit(1).minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity).padding(.vertical, 14)
                 .buttonStyle(CommentatorFocusButtonStyle(selected: true))
                 syncButton("إيقاف المعلّق") {
@@ -1457,11 +1529,12 @@ struct CommentatorOverlay: View {
                         HStack(spacing: 20) {
                             Image(systemName: "play.circle.fill")
                                 .font(.title2)
-                                .frame(width: 88, height: 56)
+                                .frame(width: rowIconWidth, height: rowIconHeight)
                                 .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(cleanDisplayName(entry.name))
-                                    .font(.title3.weight(.semibold)).lineLimit(2)
+                                    .font(.headline.weight(.semibold)).lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                                 Text("فرق \(String(format: "%+.1f", entry.offsetSeconds)) ث • جمهور \(Int(entry.stadiumLevel * 100))٪")
                                     .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                             }
@@ -1470,7 +1543,7 @@ struct CommentatorOverlay: View {
                                 Image(systemName: "waveform").foregroundStyle(.green)
                             }
                         }
-                        .padding(.horizontal, 22).padding(.vertical, 16)
+                        .padding(.horizontal, rowPadding).padding(.vertical, 14)
                     }
                     .buttonStyle(CommentatorFocusButtonStyle(
                         selected: controller.channelName == entry.name))
@@ -1483,14 +1556,13 @@ struct CommentatorOverlay: View {
     private var stadiumSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("أجواء الملعب", "مستوى صوت الجمهور مع المعلّق", systemImage: "person.3.fill")
-            HStack(spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: presetGridCount), spacing: 12) {
                 ForEach([(label: "صامت", level: Float(0)), (label: "أجواء خفيفة", level: Float(0.15)), (label: "متوازن", level: Float(0.5)), (label: "كامل", level: Float(1.0))], id: \.label) { preset in
                     Button {
                         if levelBeforeCommentator == nil {
                             levelBeforeCommentator = playerVolume?.level
                         }
-                        stadiumLevel = preset.level
-                        playerVolume?.setLevel(preset.level)
+                        applyStadiumLevel(preset.level)
                         if controller.isActive {
                             saveCurrentToMemory()
                         }
@@ -1498,7 +1570,7 @@ struct CommentatorOverlay: View {
                         Text(preset.label)
                             .font(.headline)
                             .fontWeight(stadiumLevel == preset.level ? .bold : .regular)
-                            .lineLimit(1)
+                            .lineLimit(1).minimumScaleFactor(0.8)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
                     }
@@ -1507,7 +1579,8 @@ struct CommentatorOverlay: View {
             }
             Toggle("استئناف آخر معلّق تلقائياً عند فتح قناة مباشرة", isOn: $autoResume)
                 .font(.headline)
-                .lineLimit(1)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
                 .onChange(of: autoResume) { _, value in
                     CommentatorMemory.autoResume = value
                 }
@@ -1528,10 +1601,11 @@ struct CommentatorOverlay: View {
                         .font(.title2).foregroundStyle(.secondary)
                 }
             }
-            .frame(width: 88, height: 56)
+            .frame(width: rowIconWidth, height: rowIconHeight)
             .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             VStack(alignment: .leading, spacing: 4) {
-                Text(cleanDisplayName(stream.name)).font(.title3.weight(.semibold)).lineLimit(2)
+                Text(cleanDisplayName(stream.name)).font(.headline.weight(.semibold)).lineLimit(2)
+                                .fixedSize(horizontal: false, vertical: true)
                 if controller.channelName == stream.name {
                     Text(controller.statusText.isEmpty ? "المعلّق الحالي" : controller.statusText)
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
@@ -1545,16 +1619,15 @@ struct CommentatorOverlay: View {
                 Image(systemName: "waveform").foregroundStyle(.green)
             }
         }
-        .padding(.horizontal, 22)
-        .padding(.vertical, 16)
-        .frame(minHeight: 88)
+        .padding(.horizontal, rowPadding)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var searchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 sectionHeader("بحث في قنواتي", "كل قنوات اشتراكك بالاسم", systemImage: "magnifyingglass")
-                Spacer()
                 // حقل البحث خلف زر حتى لا يلتقط التركيز في طريق التنقل.
                 Button(showSearchField ? "إخفاء البحث" : "بحث بالاسم") {
                     showSearchField.toggle()
@@ -1562,7 +1635,7 @@ struct CommentatorOverlay: View {
                 }
                 .font(.headline)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
@@ -1616,9 +1689,8 @@ struct CommentatorOverlay: View {
     /// المباشر الظاهرة، وقنوات المجلد كاملة بتحميل تدريجي وعدّاد.
     private var browseSection: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 12) {
                 sectionHeader("مجلداتي", "تصفح مجلدات قنواتك على راحتك", systemImage: "folder.fill")
-                Spacer()
                 Button(showBrowse ? "إخفاء المجلدات" : "فتح المجلدات") {
                     showBrowse.toggle()
                     if showBrowse { loadCategories() }
@@ -1629,13 +1701,14 @@ struct CommentatorOverlay: View {
             }
             if showBrowse {
                 if let category = selectedCategory {
-                    HStack(spacing: 16) {
+                    VStack(alignment: .leading, spacing: 10) {
                         Button("رجوع للمجلدات") { selectedCategory = nil }
                             .font(.headline).lineLimit(1)
                             .padding(.horizontal, 18).padding(.vertical, 12)
                             .buttonStyle(CommentatorFocusButtonStyle())
                         Text("\(cleanDisplayName(category.name)): عرض \(categoryChannels.count) من \(categoryTotal) قناة")
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(Array(categoryChannels.enumerated()), id: \.element.id) { index, stream in
@@ -1738,7 +1811,7 @@ struct CommentatorOverlay: View {
             }
             .font(.headline)
             .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: false)
+            
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
             .buttonStyle(CommentatorFocusButtonStyle())
@@ -1751,7 +1824,7 @@ struct CommentatorOverlay: View {
                 }
                 .font(.headline)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
@@ -1767,33 +1840,37 @@ struct CommentatorOverlay: View {
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(externalSources) { source in
-                        HStack(spacing: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 pickExternal(source)
                             } label: {
-                                HStack(spacing: 14) {
+                                HStack(spacing: 12) {
                                     Image(systemName: "play.circle.fill")
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text(cleanDisplayName(source.name))
-                                            .font(.title3.weight(.semibold))
+                                            .font(.headline.weight(.semibold))
                                             .lineLimit(2)
+                                            .fixedSize(horizontal: false, vertical: true)
                                         if let status = sourceStatus[source.id] {
                                             Text(status)
-                                                .font(.callout)
-                                                .lineLimit(1)
+                                                .font(.caption)
+                                                .lineLimit(2)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                     }
-                                    Spacer()
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                                 }
-                                .padding(.horizontal, 18)
+                                .padding(.horizontal, rowPadding)
                                 .padding(.vertical, 14)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }
                             .buttonStyle(CommentatorFocusButtonStyle())
 
+                            HStack(spacing: 10) {
                             Button("اختبار") { testSource(source) }
                                 .font(.headline)
                                 .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
+                                
                                 .padding(.horizontal, 16)
                                 .padding(.vertical, 12)
                                 .buttonStyle(CommentatorFocusButtonStyle())
@@ -1821,6 +1898,7 @@ struct CommentatorOverlay: View {
                             .padding(.vertical, 12)
                             .buttonStyle(CommentatorFocusButtonStyle())
                             }
+                            }
                         }
                     }
                 }
@@ -1833,7 +1911,7 @@ struct CommentatorOverlay: View {
                 .font(.title3)
                 .lineLimit(1...4)
 
-            HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 12) {
                 #if os(iOS)
                     Button("لصق من الحافظة") {
                         if let pasted = UIPasteboard.general.string, !pasted.isEmpty {
@@ -1845,7 +1923,7 @@ struct CommentatorOverlay: View {
                     }
                     .font(.headline)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
@@ -1855,7 +1933,7 @@ struct CommentatorOverlay: View {
                 }
                 .font(.headline)
                 .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
+                
                 .padding(.horizontal, 18)
                 .padding(.vertical, 12)
                 .buttonStyle(CommentatorFocusButtonStyle())
@@ -1867,7 +1945,7 @@ struct CommentatorOverlay: View {
                     }
                     .font(.headline)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    
                     .padding(.horizontal, 18)
                     .padding(.vertical, 12)
                     .buttonStyle(CommentatorFocusButtonStyle())
@@ -1876,9 +1954,9 @@ struct CommentatorOverlay: View {
                     Text(importMessage)
                         .font(.callout)
                         .foregroundStyle(.secondary)
-                        .lineLimit(2)
+                        .lineLimit(3)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer()
             }
             }
         }
@@ -2171,7 +2249,8 @@ struct CommentatorOverlay: View {
         guard let name = controller.channelName, let url = controller.activeURL else { return }
         CommentatorMemory.remember(
             name: name, url: url,
-            offset: controller.offsetSeconds, stadium: stadiumLevel,
+            offset: controller.offsetSeconds,
+            stadium: pictureMuted ? stadiumBeforeMute : stadiumLevel,
             commentatorVolume: controller.volumePercent,
             isExternal: controller.isExternalSource
         )
@@ -2191,16 +2270,26 @@ struct CommentatorOverlay: View {
             stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : 0.15
             stadiumLevel = 0
         } else {
-            stadiumLevel = stadiumBeforeMute
+            stadiumLevel = stadiumBeforeMute > 0 ? stadiumBeforeMute : 0.15
         }
         playerVolume?.setLevel(stadiumLevel)
         saveCurrentToMemory()
     }
 
     private func stepStadiumVolume(_ delta: Float) {
-        stadiumLevel = min(1, max(0, (stadiumLevel + delta) * 10).rounded() / 10)
-        playerVolume?.setLevel(stadiumLevel)
+        applyStadiumLevel(min(1, max(0, (stadiumLevel + delta) * 10).rounded() / 10))
         saveCurrentToMemory()
+    }
+
+    /// ضبط صوت الجمهور صراحة يلغي كتم صوت الفيديو حتى لا يخالف
+    /// الزرُّ المسموعَ، وينعكس فوراً على محرك الصورة.
+    private func applyStadiumLevel(_ level: Float) {
+        if pictureMuted, level > 0 {
+            pictureMuted = false
+            UserDefaults.standard.set(false, forKey: "jull.commentator.pictureMuted.v1")
+        }
+        stadiumLevel = level
+        playerVolume?.setLevel(level)
     }
 
     private func restoreStadiumVolume() {
