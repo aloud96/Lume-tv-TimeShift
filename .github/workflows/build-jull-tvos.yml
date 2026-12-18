@@ -284,6 +284,8 @@ jobs:
           patch(scroller,
                 '    @State private var scrollRequest: EPGScrollRequest?\n',
                 '    @State private var scrollRequest: EPGScrollRequest?\n'
+                '    /// يمنع تشغيل قناة عند رفع الإصبع بعد سحب عمود القنوات.\n'
+                '    @State private var suppressChannelSelectUntil = Date.distantPast\n'
                 '    #if !os(tvOS)\n'
                 '        /// إزاحة الشبكة العمودية عند بدء سحب عمود القنوات.\n'
                 '        @State private var columnDragStartY: CGFloat?\n'
@@ -303,7 +305,10 @@ jobs:
                 '                    metrics: metrics,\n'
                 '                    sync: sync,\n'
                 '                    virtualFocus: gridVirtualFocus,\n'
-                '                    onSelectChannel: { onPlay($0.stream) },\n'
+                '                    onSelectChannel: { row in\n'
+                '                        guard Date() >= suppressChannelSelectUntil else { return }\n'
+                '                        onPlay(row.stream)\n'
+                '                    },\n'
                 '                    onStartMultiView: { onStartMultiView($0.stream) }\n'
                 '                )\n'
                 '                #if !os(tvOS)\n'
@@ -312,11 +317,13 @@ jobs:
                 '                .simultaneousGesture(\n'
                 '                    DragGesture(minimumDistance: 8)\n'
                 '                        .onChanged { value in\n'
+                '                            if abs(value.translation.height) > 10 { suppressChannelSelectUntil = Date().addingTimeInterval(0.45) }\n'
                 '                            if columnDragStartY == nil { columnDragStartY = sync.offset.y }\n'
                 '                            let start = columnDragStartY ?? sync.offset.y\n'
                 '                            requestTouchScroll(y: start - value.translation.height, animated: false)\n'
                 '                        }\n'
                 '                        .onEnded { value in\n'
+                '                            if abs(value.translation.height) > 10 { suppressChannelSelectUntil = Date().addingTimeInterval(0.45) }\n'
                 '                            let start = columnDragStartY ?? sync.offset.y\n'
                 '                            columnDragStartY = nil\n'
                 '                            requestTouchScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
@@ -695,7 +702,9 @@ jobs:
                 '        @State private var didStartInitialScroll = false\n',
                 '        @State private var didStartInitialScroll = false\n'
                 '        /// إزاحة الشبكة العمودية عند بدء سحب عمود القنوات.\n'
-                '        @State private var columnDragStartY: CGFloat?\n')
+                '        @State private var columnDragStartY: CGFloat?\n'
+                '        /// يمنع تشغيل قناة عند رفع الإصبع بعد سحب العمود.\n'
+                '        @State private var suppressChannelSelectUntil = Date.distantPast\n')
           patch(mini,
                 '                    PlayerCompanionGuideColumn(model: model, metrics: metrics, sync: sync)\n',
                 '                    PlayerCompanionGuideColumn(model: model, metrics: metrics, sync: sync)\n'
@@ -705,11 +714,13 @@ jobs:
                 '                    .simultaneousGesture(\n'
                 '                        DragGesture(minimumDistance: 8)\n'
                 '                            .onChanged { value in\n'
+                            '                                if abs(value.translation.height) > 10 { suppressChannelSelectUntil = Date().addingTimeInterval(0.45) }\n'
                 '                                if columnDragStartY == nil { columnDragStartY = sync.offset.y }\n'
                 '                                let start = columnDragStartY ?? sync.offset.y\n'
                 '                                requestColumnScroll(y: start - value.translation.height, animated: false)\n'
                 '                            }\n'
                 '                            .onEnded { value in\n'
+                            '                                if abs(value.translation.height) > 10 { suppressChannelSelectUntil = Date().addingTimeInterval(0.45) }\n'
                 '                                let start = columnDragStartY ?? sync.offset.y\n'
                 '                                columnDragStartY = nil\n'
                 '                                requestColumnScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
@@ -1593,6 +1604,7 @@ jobs:
               '        /// نقر خلية قناة في العمود المجمّد يشغّلها فوراً، فوق الحالية\n'
               '        /// وتحتها؛ الموضع يُحوَّل بإزاحة المرآة إلى صف الشبكة.\n'
               '        private func selectChannel(at location: CGPoint) {\n'
+              '            guard Date() >= suppressChannelSelectUntil else { return }\n'
               '            let y = location.y + sync.mirror.y\n'
               '            let index = metrics.rowIndex(atY: y, .down)\n'
               '            guard model.rows.indices.contains(index),\n'
@@ -3359,6 +3371,114 @@ jobs:
                 "            if target != sync.mirror {\n")
           print("JULL smooth channel focus step applied")
           PYEOF_FOCUS
+
+      # زر المعلّق على الآيفون داخل شريط تحكم المشغّل السفلي مثل
+      # Apple TV (يختفي مع الشريط)، ومدخل «ترتيب المجلدات» مباشر
+      # في الأفلام والمسلسلات والقنوات يفتح إدارة المحتوى على
+      # النوع الصحيح: نقل بالريموت على tvOS وسحب على الآيفون،
+      # حفظ customOrder يصمد بعد المزامنة، وإعادة للأصلي موجودة.
+      - name: JULL iPhone commentator in control bar and arrange folders entry
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_ARRANGE'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+
+          # --- زر المعلّق في شريط تحكم الآيفون السفلي (المحركات الأربعة) ---
+          button_def = (
+              '        /// زر المعلّق داخل شريط التحكم السفلي مثل Apple TV:\n'
+              '        /// يختفي مع الشريط ويظهر منه، لا ثابتاً فوق البث.\n'
+              '        @ViewBuilder\n'
+              '        private var commentatorButton: some View {\n'
+              '            #if os(iOS)\n'
+              '                if media.isLive {\n'
+              '                    Button {\n'
+              '                        CommentatorChromeState.shared.openPanelToken += 1\n'
+              '                        onResetHideTimer()\n'
+              '                    } label: {\n'
+              '                        pillGlyph("mic.fill")\n'
+              '                            .overlay(alignment: .topTrailing) {\n'
+              '                                if CommentatorChromeState.shared.commentatorActive {\n'
+              '                                    Circle().fill(Color.blue)\n'
+              '                                        .frame(width: 9, height: 9)\n'
+              '                                        .offset(x: -2, y: 2)\n'
+              '                                }\n'
+              '                            }\n'
+              '                    }\n'
+              '                    .buttonStyle(.plain)\n'
+              '                    .accessibilityLabel(Text(CommentatorChromeState.shared.commentatorActive ? "المعلّق يعمل — فتح لوحة المعلّق" : "إضافة معلّق"))\n'
+              '                }\n'
+              '            #endif\n'
+              '        }\n\n'
+          )
+          for name in ["AVPlayerControlsOverlay", "EngineControlsOverlay",
+                       "KSPlayerControlsOverlay", "VLCPlayerControlsOverlay"]:
+              patch(f"Lume/Views/Player/{name}.swift", [
+                  ("                PlayerRecordButton(media: media, onResetHideTimer: onResetHideTimer)\n",
+                   "                commentatorButton\n"
+                   "                PlayerRecordButton(media: media, onResetHideTimer: onResetHideTimer)\n"),
+                  ("        private var favoriteButton: some View {\n",
+                   button_def + "        private var favoriteButton: some View {\n"),
+              ])
+
+          # --- ترتيب المجلدات: فتح إدارة المحتوى على النوع الصحيح ---
+          patch("Lume/Views/Settings/ContentManagementView.swift", [
+              ("    @State private var selectedType: CategoryType = .live\n",
+               "    @State private var selectedType: CategoryType\n\n"
+               "    init(initialType: CategoryType = .live) {\n"
+               "        _selectedType = State(initialValue: initialType)\n"
+               "    }\n"),
+          ])
+          patch("Lume/Views/Components/Library/LibraryToolbar.swift", [
+              ("    @Binding var showingSettings: Bool\n    @Environment(\\.catalogScope) private var catalogScope\n",
+               "    @Binding var showingSettings: Bool\n"
+               "    var arrangeType: CategoryType?\n"
+               "    @State private var showingArrange = false\n"
+               "    @Environment(\\.catalogScope) private var catalogScope\n"),
+              ("                ToolbarItem(placement: .automatic) {\n"
+               "                    Button {\n"
+               "                        showingSettings = true\n",
+               "                if arrangeType != nil {\n"
+               "                    ToolbarItem(placement: .automatic) {\n"
+               "                        Button {\n"
+               "                            showingArrange = true\n"
+               "                        } label: {\n"
+               "                            Label(\"ترتيب المجلدات\", systemImage: \"arrow.up.arrow.down\")\n"
+               "                        }\n"
+               "                    }\n"
+               "                }\n\n"
+               "                ToolbarItem(placement: .automatic) {\n"
+               "                    Button {\n"
+               "                        showingSettings = true\n"),
+              ("            .sheet(isPresented: $showingSync) {\n                SyncActivityView()\n            }\n",
+               "            .sheet(isPresented: $showingSync) {\n                SyncActivityView()\n            }\n"
+               "            .sheet(isPresented: $showingArrange) {\n"
+               "                NavigationStack {\n"
+               "                    ParentalGateView { ContentManagementView(initialType: arrangeType ?? .live) }\n"
+               "                        .navigationTitle(Text(\"ترتيب المجلدات\"))\n"
+               "                }\n"
+               "            }\n"),
+              ("    @Binding var showingSettings: Bool\n}\n",
+               "    @Binding var showingSettings: Bool\n    var arrangeType: CategoryType?\n}\n"),
+              ("                showingSettings: config.$showingSettings\n            ))",
+               "                showingSettings: config.$showingSettings,\n"
+               "                arrangeType: config.arrangeType\n            ))"),
+          ])
+          for path, kind in [("Lume/Views/Movies/MoviesView.swift", ".vod"),
+                             ("Lume/Views/Series/SeriesView.swift", ".series"),
+                             ("Lume/Views/LiveTV/LiveTVView.swift", ".live")]:
+              patch(path, [
+                  ("                showingSettings: $showingSettings\n            ))",
+                   f"                showingSettings: $showingSettings,\n                arrangeType: {kind}\n            ))"),
+              ])
+          print("JULL iPhone commentator bar + arrange folders applied")
+          PYEOF_ARRANGE
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
