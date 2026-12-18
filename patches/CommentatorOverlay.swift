@@ -950,6 +950,7 @@ struct CommentatorOverlay: View {
     @State private var categoryTotal = 0
     @State private var categoryLimit = 100
     @State private var showSourceForm = false
+    @State private var confirmDeleteAllExternal = false
     private enum PanelFocus: Hashable { case close, firstSync, firstQuick, firstRecent, firstChannel }
     @FocusState private var panelFocus: PanelFocus?
     @State private var chrome = CommentatorChromeState.shared
@@ -1723,6 +1724,25 @@ struct CommentatorOverlay: View {
     }
 
 
+    /// حذف كل المصادر الخارجية دفعة واحدة: إيقاف المعلّق
+    /// الخارجي العامل وتنظيف ذاكرته حتى لا يستأنف مصدراً محذوفاً.
+    private func deleteAllExternalSources() {
+        let deletedURLs = Set(externalSources.map(\.urlString))
+        if controller.isActive, controller.isExternalSource {
+            controller.stop()
+            restoreStadiumVolume()
+        }
+        externalSources = []
+        ExternalAudioStore.sources = []
+        sourceStatus = [:]
+        editingSourceID = nil
+        CommentatorMemory.recents = CommentatorMemory.recents.filter {
+            $0.isExternal != true && !deletedURLs.contains($0.urlString)
+        }
+        recents = CommentatorMemory.recents
+        importMessage = "حُذفت كل المصادر الخارجية."
+    }
+
     private var externalSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             sectionHeader("مصادر صوتية خارجية", "مصادر تضيفها بنفسك مثل Anis", systemImage: "antenna.radiowaves.left.and.right")
@@ -1742,6 +1762,27 @@ struct CommentatorOverlay: View {
             .buttonStyle(CommentatorFocusButtonStyle())
 
             if !externalSources.isEmpty {
+                Button(role: .destructive) {
+                    confirmDeleteAllExternal = true
+                } label: {
+                    Label("حذف كل المصادر الخارجية (\(externalSources.count))", systemImage: "trash")
+                }
+                .font(.headline)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .buttonStyle(CommentatorFocusButtonStyle())
+                .confirmationDialog(
+                    "حذف كل المصادر الخارجية؟",
+                    isPresented: $confirmDeleteAllExternal,
+                    titleVisibility: .visible
+                ) {
+                    Button("حذف الكل", role: .destructive) { deleteAllExternalSources() }
+                    Button("إلغاء", role: .cancel) {}
+                } message: {
+                    Text("ستُحذف كل المصادر الخارجية المحفوظة دفعة واحدة، ويتوقف أي معلّق خارجي يعمل الآن. لا يمكن التراجع.")
+                }
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(externalSources) { source in
                         HStack(spacing: 14) {
