@@ -579,9 +579,11 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         silentSince = nil
         #if os(iOS) || os(tvOS)
             // جلسة صوت نشطة قبل بدء VLCKit الثاني، حتى لا يبدأ
-            // بلا مخرج صوت بجانب محرك الصورة.
+            // بلا مخرج صوت بجانب محرك الصورة. نحفظ خيارات الخلط
+            // الحالية كما ضبطها محرك الصورة: تمرير [] هنا كان
+            // يصفّرها عند كل فتح لمصدر المعلّق.
             let session = AVAudioSession.sharedInstance()
-            try? session.setCategory(.playback, mode: .moviePlayback, options: [])
+            try? session.setCategory(.playback, mode: .moviePlayback, options: session.categoryOptions)
             try? session.setActive(true, options: [])
         #endif
         player.stop()
