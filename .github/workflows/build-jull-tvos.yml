@@ -2869,6 +2869,7 @@ jobs:
                 "    @State var showDiagnostics = false\n"
                 "    #if os(tvOS)\n"
                 "        @State var showJULLTransfer = false\n"
+                "        @State var jullTransferDone = false\n"
                 "    #endif\n")
           # تبسيط دخول التلفاز: باركود بارز أعلى الشاشة مع شرح تحته،
           # ويدوي Xtream/M3U فقط بلا Stalker/Server على tvOS.
@@ -2902,16 +2903,21 @@ jobs:
                 "            }\n"
                 "            .fullScreenCover(isPresented: $showJULLTransfer) {\n"
                 "                VStack(alignment: .leading, spacing: 28) {\n"
-                "                    JULLTransferReceiverView()\n"
-                "                    Button(\"رجوع\") { showJULLTransfer = false }\n"
-                "                        .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                    JULLTransferReceiverView(onFinished: { jullTransferDone = true })\n"
+                "                    if jullTransferDone {\n"
+                "                        Button(\"إغلاق التطبيق\") { JULLAppCloser.close() }\n"
+                "                            .buttonStyle(TVSettingsActionButtonStyle(prominent: true))\n"
+                "                    } else {\n"
+                "                        Button(\"رجوع\") { showJULLTransfer = false }\n"
+                "                            .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                    }\n"
                 "                }\n"
                 "                .frame(maxWidth: TVSettingsMetrics.contentMaxWidth, alignment: .leading)\n"
                 "                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)\n"
                 "                .padding(.horizontal, 96)\n"
                 "                .padding(.vertical, 72)\n"
                 "                .tvSettingsBackground()\n"
-                "                .onExitCommand { showJULLTransfer = false }\n"
+                "                .onExitCommand { showJULLTransfer = false; jullTransferDone = false }\n"
                 "            }\n")
           p.write_text(s)
           print("JULL QR first-run step applied")
@@ -2933,7 +2939,8 @@ jobs:
               s = s.replace(old, new)
           patch("        @FocusState private var focus: Target?\n",
                 "        @FocusState private var focus: Target?\n"
-                "        @State private var showJULLTransfer = false\n")
+                "        @State private var showJULLTransfer = false\n"
+                "        @State private var jullTransferDone = false\n")
           patch("                header(title: SyncSetupText.title, subtitle: SyncSetupText.subtitle)\n",
                 "                header(title: \"ابدأ بالباركود من آيفونك\", subtitle: \"امسح الرمز من تطبيق JULL على آيفونك لنقل اشتراكك ومفاتيحك ومصادر المعلّق بأمان دون كتابة بالريموت، أو اختر المزامنة بالأسفل.\")\n\n"
                 "                Button {\n"
@@ -2947,16 +2954,21 @@ jobs:
                 "            .tvSettingsBackground()\n"
                 "            .fullScreenCover(isPresented: $showJULLTransfer) {\n"
                 "                VStack(alignment: .leading, spacing: 28) {\n"
-                "                    JULLTransferReceiverView()\n"
-                "                    Button(\"رجوع\") { showJULLTransfer = false }\n"
-                "                        .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                    JULLTransferReceiverView(onFinished: { jullTransferDone = true })\n"
+                "                    if jullTransferDone {\n"
+                "                        Button(\"إغلاق التطبيق\") { JULLAppCloser.close() }\n"
+                "                            .buttonStyle(TVSettingsActionButtonStyle(prominent: true))\n"
+                "                    } else {\n"
+                "                        Button(\"رجوع\") { showJULLTransfer = false }\n"
+                "                            .buttonStyle(TVSettingsActionButtonStyle())\n"
+                "                    }\n"
                 "                }\n"
                 "                .frame(maxWidth: TVSettingsMetrics.contentMaxWidth, alignment: .leading)\n"
                 "                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)\n"
                 "                .padding(.horizontal, 96)\n"
                 "                .padding(.vertical, 72)\n"
                 "                .tvSettingsBackground()\n"
-                "                .onExitCommand { showJULLTransfer = false }\n"
+                "                .onExitCommand { showJULLTransfer = false; jullTransferDone = false }\n"
                 "            }\n"
                 "            .onExitCommand(perform: backAction)\n")
           p.write_text(s)
@@ -3496,6 +3508,38 @@ jobs:
               ])
           print("JULL iPhone commentator bar + arrange folders applied")
           PYEOF_ARRANGE
+
+      # عناصر تحكم مشغّل الآيفون الأفقي كانت مرتفعة فوق منتصف
+      # الشاشة: أزرار التشغيل تثبت قرب الشريط السفلي بفاصل ثابت
+      # بدل فاصل مرن يدفعها للأعلى، في المحركات الأربعة.
+      - name: JULL iPhone player controls anchored low
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_LOWCTRL'
+          import pathlib, sys
+          old = ("                    topBar\n"
+                 "                    Spacer(minLength: 0)\n"
+                 "                    centerTransport\n"
+                 "                    Spacer(minLength: 0)\n"
+                 "                    bottomControls\n")
+          new = ("                    topBar\n"
+                 "                    Spacer(minLength: 0)\n"
+                 "                    centerTransport\n"
+                 "                    #if os(iOS)\n"
+                 "                        Color.clear.frame(height: 20)\n"
+                 "                    #else\n"
+                 "                        Spacer(minLength: 0)\n"
+                 "                    #endif\n"
+                 "                    bottomControls\n")
+          for name in ["AVPlayerControlsOverlay", "EngineControlsOverlay",
+                       "KSPlayerControlsOverlay", "VLCPlayerControlsOverlay"]:
+              p = pathlib.Path(f"Lume/Views/Player/{name}.swift")
+              s = p.read_text()
+              if s.count(old) != 1:
+                  print(f"ANCHOR FAIL {name} count={s.count(old)}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+              print(f"patched {name}: controls anchored low on iOS")
+          PYEOF_LOWCTRL
 
       # صيغة #EXTGR: النادرة عند بعض المزودين بجانب #EXTGRP: القياسية
       - name: JULL EXTGR group directive in M3U parser
