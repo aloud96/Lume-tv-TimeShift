@@ -421,7 +421,7 @@ jobs:
                 '    static let accent = Color.white')
           PYEOF_APPLE
 
-      - name: Enable stadium volume on tvOS engines
+      - name: Enable stadium volume on tvOS and iOS engines
         working-directory: lume
         run: |
           python3 - <<'PYEOF2'
@@ -439,7 +439,7 @@ jobs:
           hover = '            .playerHoverRevealsControls($isControlsVisible, onActivity: resetHideTimer)\n'
           plain_old = '        #if os(macOS)\n' + hover + '            .playerVolume(coordinator)\n        #endif\n'
           plain_new = ('        #if os(macOS)\n' + hover + '        #endif\n'
-                       '        #if os(macOS) || os(tvOS)\n            .playerVolume(coordinator)\n        #endif\n')
+                       '        #if os(macOS) || os(tvOS) || os(iOS)\n            .playerVolume(coordinator)\n        #endif\n')
           for rel in ['Lume/Views/Player/AVPlayerEngineView.swift',
                       'Lume/Views/Player/LumeEngineEngineView.swift',
                       'Lume/Views/Player/VLCPlayerEngineView.swift']:
@@ -452,7 +452,7 @@ jobs:
           ks_new = ('            #if os(macOS)\n'
                     '                .onChange(of: macPip.isActive) { _, active in isPipActive = active }\n'
                     + ks_hover + '            #endif\n'
-                    '            #if os(macOS) || os(tvOS)\n                .playerVolume(coordinator)\n            #endif\n')
+                    '            #if os(macOS) || os(tvOS) || os(iOS)\n                .playerVolume(coordinator)\n            #endif\n')
           patch('Lume/Views/Player/KSPlayerEngineView.swift', ks_old, ks_new)
 
           # reassertUserVolume يعمل على tvOS ويقرأ playerVolume، لكن
@@ -470,7 +470,7 @@ jobs:
                          '        /// delegate leaves the PiP window\'s buttons dead there.\n'
                          '        @State var macPip = KSMacPictureInPicture()\n'
                          '    #endif\n'
-                         '    #if os(macOS) || os(tvOS)\n'
+                         '    #if os(macOS) || os(tvOS) || os(iOS)\n'
                          '        /// Not `private`: re-asserted per stream in `KSPlayerEngineView+Volume`.\n'
                          '        @Environment(PlayerVolumeStore.self) var playerVolume: PlayerVolumeStore?\n'
                          '    #endif\n')
@@ -481,9 +481,26 @@ jobs:
                         '                    .playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
           aether_new = ('            #if os(macOS)\n'
                         '                playerHoverRevealsControls(isControlsVisible, onActivity: onActivity)\n'
-                        '                    .playerVolume(coordinator)\n            #elseif os(tvOS)\n'
+                        '                    .playerVolume(coordinator)\n            #elseif os(tvOS) || os(iOS)\n'
                         '                playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
           patch('Lume/Views/Player/AetherEngineEngineView.swift', aether_old, aether_new)
+
+          # جلسة الصوت نفسها كانت macOS/tvOS فقط، فعلى الآيفون لا
+          # مخزن صوت في البيئة أصلاً: كتم صوت معلّق الفيديو ومنزلق
+          # الجمهور يغيّران قيمة مخزنة لا تصل لأي محرك. وسّع الحارسين.
+          applier = pathlib.Path('Lume/Views/Player/PlayerVolumeApplier.swift')
+          a = applier.read_text()
+          guard = '#if os(macOS) || os(tvOS)'
+          if a.count(guard) != 2:
+              raise SystemExit(f'VOLUME PATCH FAILED applier guards={a.count(guard)}')
+          applier.write_text(a.replace(guard, '#if os(macOS) || os(tvOS) || os(iOS)'))
+          print('volume patched applier guards')
+
+          # KSPlayer يعيد فرض المستوى عند جاهزية كل بث؛ وسّع حارسه
+          # للآيفون حتى لا يرجع صوت الصورة بعد تبديل قناة أو إعادة اتصال.
+          patch('Lume/Views/Player/KSPlayerEngineView+Volume.swift',
+                '        #if os(macOS) || os(tvOS)\n',
+                '        #if os(macOS) || os(tvOS) || os(iOS)\n')
           PYEOF2
 
       # خانات مفاتيح API داخل التطبيق: نسخ شاشة الإعدادات وتعديل قراءة المفاتيح
@@ -3479,6 +3496,22 @@ jobs:
               ])
           print("JULL iPhone commentator bar + arrange folders applied")
           PYEOF_ARRANGE
+
+      # صيغة #EXTGR: النادرة عند بعض المزودين بجانب #EXTGRP: القياسية
+      - name: JULL EXTGR group directive in M3U parser
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_EXTGR'
+          import pathlib, sys
+          p = pathlib.Path("Lume/Services/Network/M3UParser.swift")
+          s = p.read_text()
+          old = "                } else if line.hasPrefix(\"#EXTGRP:\") {\n                    pendingGroup = String(line.dropFirst(\"#EXTGRP:\".count))\n                        .trimmingCharacters(in: .whitespaces)"
+          new = "                } else if line.hasPrefix(\"#EXTGRP:\") || line.hasPrefix(\"#EXTGR:\") {\n                    let directive = line.hasPrefix(\"#EXTGRP:\") ? \"#EXTGRP:\" : \"#EXTGR:\"\n                    pendingGroup = String(line.dropFirst(directive.count))\n                        .trimmingCharacters(in: .whitespaces)"
+          if s.count(old) != 1:
+              sys.exit(f"EXTGR anchor count={s.count(old)}")
+          p.write_text(s.replace(old, new))
+          print("JULL EXTGR directive applied")
+          PYEOF_EXTGR
 
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
