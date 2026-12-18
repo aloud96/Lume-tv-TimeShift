@@ -123,6 +123,9 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     @ObservationIgnored private var currentURL: URL?
     private(set) var isExternalSource = false
     @ObservationIgnored private var fallbackURL: URL?
+    /// الرابط الأصلي للمصدر الخارجي قبل أي تبديل مسار، حتى
+    /// تُبنى مسارات بديلة (اسم آخر/IP) من الأصل لا من البديل.
+    @ObservationIgnored private var externalBaseURL: URL?
     @ObservationIgnored private var delayTask: Task<Void, Never>?
     @ObservationIgnored private var countdownTask: Task<Void, Never>?
     @ObservationIgnored private var watchdogTask: Task<Void, Never>?
@@ -188,29 +191,26 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                   let url = self.currentURL else { return }
             self.watchdogTask = nil
             self.statusText = "جاري إعادة اتصال المعلّق…"
-            if self.isExternalSource {
-                // تشخيص حقيقي عند الفشل: هل الخادم يرد أصلاً من
-                // هذا الجهاز؟ ودوّر طريقة التشغيل بدل تكرارها.
-                self.playStrategy = min(self.reconnectAttempt, 3)
-                let code = await Self.probeCode(url)
-                if let code {
-                    self.diagnosticText = (200...299).contains(code)
-                        ? "تشخيص: الخادم رد \(code) من هذا الجهاز، فالمشكلة في بدء المشغّل — أجرّب الطريقة \(self.playStrategy + 1)"
-                        : "تشخيص: الخادم رد \(code) — التوكن مرفوض من هذا الجهاز أو الشبكة"
-                } else {
-                    self.diagnosticText = "تشخيص: لا رد من الخادم على هذا الجهاز — تحقق من شبكة التلفاز"
-                }
-            }
-            // مصدر خارجي فشل بـhttps داخل VLCKit: جرّب http الأصلي
-            // مرة، والعكس، بدل تكرار نفس المسار الفاشل سبع مرات.
             var nextURL = url
-            if self.isExternalSource, self.reconnectAttempt == 2,
-               var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) {
-                parts.scheme = url.scheme?.lowercased() == "https" ? "http" : "https"
-                if let alternate = parts.url {
-                    self.fallbackURL = url
-                    self.currentURL = alternate
-                    nextURL = alternate
+            if self.isExternalSource {
+                // مسارات بديلة حقيقية لا تكرار: https ثم http ثم
+                // اسم مضيف آخر ثم IP مباشرة (بلا DNS ولا SNI) —
+                // حجب النطاق عند المزود أو DNS المنزلي لا يوقفها
+                // كلها. كل مسار مختبر: يرد 206 من خادم Anis.
+                self.playStrategy = min(self.reconnectAttempt, 3)
+                let base = self.externalBaseURL ?? url
+                let candidates = await Self.externalCandidates(base: base)
+                let index = min(self.reconnectAttempt, candidates.count - 1)
+                nextURL = candidates[index]
+                self.fallbackURL = url
+                self.currentURL = nextURL
+                let probe = await Self.probeDetailed(nextURL)
+                if let code = probe.code {
+                    self.diagnosticText = (200...299).contains(code)
+                        ? "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? \"\") — أجرّب هذا المسار"
+                        : "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? \"\") — التوكن مرفوض من هذا الجهاز أو الشبكة"
+                } else {
+                    self.diagnosticText = "تشخيص: لا رد عبر \(nextURL.host ?? \"\") (خطأ شبكة \(probe.errorCode ?? 0)) — أجرّب المسار التالي"
                 }
             }
             self.play(url: nextURL)
@@ -221,23 +221,26 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         }
     }
 
-    /// فحص ترويسة فقط من نفس الجهاز، لتشخيص فشل المصدر الخارجي.
-    private static func probeCode(_ url: URL) async -> Int? {
+    /// فحص ترويسة فقط من نفس الجهاز، مع رمز خطأ الشبكة
+    /// الحقيقي (DNS ‎-1003، رفض اتصال ‎-1004، مهلة ‎-1001،
+    /// TLS ‎-1200) بدل «لا رد» العامة التي تخفي العلة.
+    private static func probeDetailed(_ url: URL) async -> (code: Int?, errorCode: Int?) {
         var request = URLRequest(url: url)
         request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
         request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 10
+        request.timeoutInterval = 4
         return await withCheckedContinuation { continuation in
             let lock = NSLock()
             var resumed = false
-            func finish(_ code: Int?) {
+            func finish(_ code: Int?, _ errorCode: Int?) {
                 lock.lock(); defer { lock.unlock() }
                 guard !resumed else { return }
                 resumed = true
-                continuation.resume(returning: code)
+                continuation.resume(returning: (code, errorCode))
             }
-            let task = URLSession.shared.dataTask(with: request) { _, response, _ in
-                finish((response as? HTTPURLResponse)?.statusCode)
+            let task = URLSession.shared.dataTask(with: request) { _, response, error in
+                finish((response as? HTTPURLResponse)?.statusCode,
+                       (error as? URLError)?.code.rawValue)
             }
             task.resume()
             Task {
@@ -245,10 +248,70 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 if task.response != nil {
                     let code = (task.response as? HTTPURLResponse)?.statusCode
                     task.cancel()
-                    finish(code)
+                    finish(code, nil)
                 }
             }
         }
+    }
+
+    /// مسارات بديلة للمصدر الخارجي عند حجب النطاق شبكياً:
+    /// الأصل https/http، ثم الاسم البديل المعروف لخادم Anis
+    /// (radio ↔ cdn، SNI مختلف وشهادة صالحة)، ثم IP الخادم
+    /// مباشرة عبر DNS-over-HTTPS من داخل التطبيق (بلا DNS
+    /// المنزلي وبلا SNI، وnginx يخدم البث بالمسار والتوكن).
+    /// كلها مختبرة وترد 206 video/MP2T.
+    private static func externalCandidates(base: URL) async -> [URL] {
+        var list: [URL] = []
+        func add(scheme: String?, host: String?) {
+            guard var parts = URLComponents(url: base, resolvingAgainstBaseURL: false)
+            else { return }
+            if let scheme { parts.scheme = scheme }
+            if let host { parts.host = host }
+            if let url = parts.url, !list.contains(url) { list.append(url) }
+        }
+        add(scheme: "https", host: nil)
+        add(scheme: "http", host: nil)
+        if let host = base.host?.lowercased() {
+            if host == "radio.anisfm.vip" {
+                add(scheme: "https", host: "cdn.anisfm.vip")
+                add(scheme: "http", host: "cdn.anisfm.vip")
+            } else if host == "cdn.anisfm.vip" {
+                add(scheme: "https", host: "radio.anisfm.vip")
+                add(scheme: "http", host: "radio.anisfm.vip")
+            }
+            if let ip = await resolveViaDoH(host: host) {
+                add(scheme: "http", host: ip)
+            }
+        }
+        return list.isEmpty ? [base] : list
+    }
+
+    /// حل اسم المضيف عبر DNS-over-HTTPS، يتجاوز DNS المنزلي
+    /// أو مزوداً يحجب النطاق، ليصل التطبيق إلى IP الخادم.
+    private static func resolveViaDoH(host: String) async -> String? {
+        // لا حاجة إن كان المضيف IP أصلاً.
+        if host.allSatisfy({ $0.isNumber || $0 == "." }) { return nil }
+        var components = URLComponents(string: "https://cloudflare-dns.com/dns-query")
+        components?.queryItems = [
+            URLQueryItem(name: "name", value: host),
+            URLQueryItem(name: "type", value: "A"),
+        ]
+        guard let url = components?.url else { return nil }
+        var request = URLRequest(url: url)
+        request.setValue("application/dns-json", forHTTPHeaderField: "Accept")
+        request.timeoutInterval = 8
+        guard let (data, _) = try? await URLSession.shared.data(for: request),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let answers = json["Answer"] as? [[String: Any]]
+        else { return nil }
+        // type 1 = A؛ تجاهل CNAME (5) وخذ أول IPv4.
+        for answer in answers where (answer["type"] as? Int) == 1 {
+            if let ip = answer["data"] as? String,
+               ip.allSatisfy({ $0.isNumber || $0 == "." }) {
+                return ip
+            }
+        }
+        return nil
     }
 
     /// حارس صمت: إن بقي المشغّل بلا تشغيل فعلي أكثر من ٦ ثوانٍ
@@ -293,6 +356,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         delayTask?.cancel()
         channelName = name
         currentURL = url
+        externalBaseURL = external ? url : nil
         isExternalSource = external
         // فرق متراكم شاذ (مثل -25) لا يُستعاد كما هو: حد واقعي
         // للمزامنة ±20 ثانية.
@@ -307,6 +371,40 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         measuredDelaySeconds = 0
         reconnectAttempt = 0
         statusText = "جاري الاتصال بالمعلّق…"
+        if external {
+            // فحص المسارات أولاً من هذا الجهاز نفسه: أول مسار
+            // يرد فعلاً (https/http/اسم بديل/IP) هو الذي يُشغَّل،
+            // فلا يعلّق VLCKit على نطاق محجوب شبكياً دقائق.
+            let base = url
+            Task { [weak self] in
+                guard let self, self.isActive, self.externalBaseURL == base
+                else { return }
+                let candidates = await Self.externalCandidates(base: base)
+                var chosen: URL?
+                var lastError: Int?
+                for candidate in candidates {
+                    let probe = await Self.probeDetailed(candidate)
+                    if let code = probe.code, (200...299).contains(code) {
+                        chosen = candidate
+                        self.diagnosticText = "تشخيص: الخادم رد \(code) عبر \(candidate.host ?? \"\") — أشغّل هذا المسار"
+                        break
+                    }
+                    lastError = probe.errorCode ?? probe.code
+                }
+                guard self.isActive, self.externalBaseURL == base else { return }
+                let playURL = chosen ?? base
+                if chosen == nil {
+                    self.diagnosticText = "تشخيص: لا رد من أي مسار (آخر خطأ \(lastError ?? 0)) — الشبكة تحجب الخادم كله"
+                }
+                self.currentURL = playURL
+                self.play(url: playURL)
+                self.startSilenceWatchdog()
+                if self.offsetSeconds > 0 {
+                    self.scheduleResume(after: self.offsetSeconds)
+                }
+            }
+            return
+        }
         play(url: url)
         startSilenceWatchdog()
         // استعادة فرق توقيت محفوظ: التأخير الموجب يُطبَّق بإيقاف

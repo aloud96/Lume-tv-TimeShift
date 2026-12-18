@@ -182,7 +182,7 @@ struct JULLTagPickerView: View {
                             .font(.headline)
                         HStack(spacing: 12) {
                             TextField("اسم الوسم", text: $newTag)
-                                .textFieldStyle(.roundedBorder)
+                                .textFieldStyle(.plain)
                             Button("إضافة") { addNewTag() }
                                 .buttonStyle(.borderedProminent)
                                 .disabled(newTag.trimmingCharacters(in: .whitespaces).isEmpty)
