@@ -1042,17 +1042,20 @@ struct CommentatorOverlay: View {
                 .allowsHitTesting(false)
 
             if showPanel {
-                // استوديو في النصف السفلي: المباراة تستمر ظاهرة في
-                // الأعلى للمقارنة، لا لوحة تغطي الشاشة.
-                panel
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                    #if os(iOS)
+                #if os(iOS)
+                    panel
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                         .padding(.horizontal, 12)
                         .padding(.bottom, 12)
-                    #else
-                        .padding(.horizontal, 48)
-                        .padding(.bottom, 36)
-                    #endif
+                #else
+                    // قائمة جانبية عمودية بطلب عبدالرحمن: البث شغال
+                    // وظاهر بجانبها ليرى ويزامن، لا لوحة سفلية تغطيه.
+                    panel
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+                        .padding(.trailing, 36)
+                        .padding(.vertical, 36)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                #endif
             }
             #if os(iOS)
                 // على الآيفون لا يوجد صف تحكم تلفازي، فزر ميكروفون
@@ -1206,10 +1209,12 @@ struct CommentatorOverlay: View {
                 }
             }
         }
-        .padding(36)
+        .padding(32)
         #if os(tvOS)
-            .frame(maxWidth: 1600)
-            .frame(maxHeight: 720)
+            // عمود جانبي بعرض ثابت وارتفاع الشاشة تقريباً، والبث
+            // ظاهر في بقية الشاشة للمقارنة والمزامنة.
+            .frame(width: 700)
+            .frame(maxHeight: .infinity)
         #else
             .frame(maxWidth: 640)
             .frame(maxHeight: 620)
