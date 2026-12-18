@@ -207,10 +207,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 let probe = await Self.probeDetailed(nextURL)
                 if let code = probe.code {
                     self.diagnosticText = (200...299).contains(code)
-                        ? "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? \"\") — أجرّب هذا المسار"
-                        : "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? \"\") — التوكن مرفوض من هذا الجهاز أو الشبكة"
+                        ? "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? "") — أجرّب هذا المسار"
+                        : "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? "") — التوكن مرفوض من هذا الجهاز أو الشبكة"
                 } else {
-                    self.diagnosticText = "تشخيص: لا رد عبر \(nextURL.host ?? \"\") (خطأ شبكة \(probe.errorCode ?? 0)) — أجرّب المسار التالي"
+                    self.diagnosticText = "تشخيص: لا رد عبر \(nextURL.host ?? "") (خطأ شبكة \(probe.errorCode ?? 0)) — أجرّب المسار التالي"
                 }
             }
             self.play(url: nextURL)
@@ -386,7 +386,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                     let probe = await Self.probeDetailed(candidate)
                     if let code = probe.code, (200...299).contains(code) {
                         chosen = candidate
-                        self.diagnosticText = "تشخيص: الخادم رد \(code) عبر \(candidate.host ?? \"\") — أشغّل هذا المسار"
+                        self.diagnosticText = "تشخيص: الخادم رد \(code) عبر \(candidate.host ?? "") — أشغّل هذا المسار"
                         break
                     }
                     lastError = probe.errorCode ?? probe.code
