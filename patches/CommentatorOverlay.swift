@@ -110,6 +110,11 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// يظهر في الاستوديو بدل رسالة عامة.
     private(set) var diagnosticText = ""
     @ObservationIgnored private var playStrategy = 0
+    /// مشغّل صوت المعلّق باختيار عبدالرحمن: VLCKit افتراضياً لأوسع
+    /// توافق مع بث MPEG-TS، أو AVPlayer للروابط التي يفتحها
+    /// (HLS/MP3/AAC) مع رجوع تلقائي لـVLCKit عند فشله. محفوظ.
+    private(set) var audioEngineRaw = UserDefaults.standard.string(forKey: "jull.commentator.audioEngine.v1") ?? "vlc"
+    @ObservationIgnored private var avAudioPlayer: AVPlayer?
 
     @ObservationIgnored private let player = VLCMediaPlayer()
     #if canImport(UIKit)
@@ -254,8 +259,13 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
             while let self, self.isActive, !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard self.isActive else { return }
-                if self.player.isPlaying || self.pauseRemaining > 0 {
+                if self.engineIsPlaying || self.pauseRemaining > 0 {
                     self.silentSince = nil
+                    if self.engineIsPlaying, self.pauseRemaining <= 0 {
+                        self.hasPlayedOnce = true
+                        self.reconnectAttempt = 0
+                        self.statusText = "المعلّق يعمل"
+                    }
                 } else if let since = self.silentSince {
                     // بدء بث TS صوتي قد يحتاج فحصاً وتخزيناً أطول
                     // من ٦ ثوانٍ؛ قتلُه مبكراً كان يمنع الصوت أبداً.
@@ -311,7 +321,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     private func scheduleResume(after seconds: Double) {
         if pauseStartedAt == nil { pauseStartedAt = Date() }
         statusText = "المعلّق متوقف للمزامنة"
-        player.pause()
+        pauseEngine()
         isPlaying = false
         let deadline = Date().addingTimeInterval(seconds)
         pauseRemaining = seconds
@@ -325,7 +335,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 self.pauseStartedAt = nil
             }
             self.statusText = "المعلّق يعمل"
-            self.player.play()
+            self.resumeEngine()
             self.isPlaying = true
         }
         countdownTask?.cancel()
@@ -372,6 +382,42 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         volumePercent = min(max(percent, 0), 100)
         player.audio?.volume = Int32(volumePercent)
         player.audio?.isMuted = volumePercent == 0
+        avAudioPlayer?.volume = Float(volumePercent) / 100
+        avAudioPlayer?.isMuted = volumePercent == 0
+    }
+
+    /// اختيار مشغّل الصوت: يُحفظ وينعكس فوراً بإعادة تشغيل
+    /// المصدر الخارجي الحالي بالمشغّل الجديد.
+    func setAudioEngine(_ raw: String) {
+        audioEngineRaw = raw
+        UserDefaults.standard.set(raw, forKey: "jull.commentator.audioEngine.v1")
+        if isActive, isExternalSource, let currentURL {
+            playStrategy = 0
+            reconnectAttempt = 0
+            diagnosticText = ""
+            play(url: currentURL)
+            startSilenceWatchdog()
+        }
+    }
+
+    private var engineIsPlaying: Bool {
+        if let avAudioPlayer {
+            return avAudioPlayer.timeControlStatus == .playing
+        }
+        return player.isPlaying
+    }
+
+    private func pauseEngine() {
+        player.pause()
+        avAudioPlayer?.pause()
+    }
+
+    private func resumeEngine() {
+        if avAudioPlayer != nil {
+            avAudioPlayer?.play()
+        } else {
+            player.play()
+        }
     }
 
     func stop() {
@@ -383,6 +429,8 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         reconnectAttempt = 0
         clearPauseCountdown()
         player.stop()
+        avAudioPlayer?.pause()
+        avAudioPlayer = nil
         player.drawable = nil
         channelName = nil
         currentURL = nil
@@ -458,6 +506,25 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
             try? session.setActive(true, options: [])
         #endif
         player.stop()
+        avAudioPlayer?.pause()
+        avAudioPlayer = nil
+        // مشغّل الصوت المختار AVPlayer: للمصدر الخارجي الصوتي فقط،
+        // وأول محاولة فقط؛ إن لم يبدأ رجع حارس الصمت لـVLCKit
+        // تلقائياً (الاستراتيجية التالية) مع تشخيص صادق.
+        if isExternalSource, audioEngineRaw == "avplayer", playStrategy == 0 {
+            let item = AVPlayerItem(url: url)
+            let av = AVPlayer(playerItem: item)
+            av.volume = Float(volumePercent) / 100
+            av.isMuted = volumePercent == 0
+            avAudioPlayer = av
+            av.play()
+            isPlaying = true
+            statusText = "جاري الاتصال بالمعلّق عبر AVPlayer…"
+            return
+        }
+        if isExternalSource, audioEngineRaw == "avplayer", playStrategy >= 1 {
+            diagnosticText = "تشخيص: AVPlayer لم يبدأ هذا الرابط، رجعت لـVLCKit تلقائياً"
+        }
         let media = VLCMedia(url: url)
         #if canImport(UIKit)
             if videoArmed, !isExternalSource {
@@ -758,6 +825,8 @@ struct CommentatorOverlay: View {
     /// كتم صوت قناة الصورة (معلّق الفيديو) مع بقاء صوت مصدر
     /// المعلّق، محفوظ على الجهاز.
     @State private var pictureMuted = UserDefaults.standard.bool(forKey: "jull.commentator.pictureMuted.v1")
+    @State private var smartEngineOn = JULLSmartEngine.isEnabled
+    @State private var pictureEngineRaw = CommentatorOverlay.currentPictureEngineRaw
     @State private var stadiumBeforeMute: Float = 0.15
     @State private var levelBeforeCommentator: Float?
     @State private var recents: [CommentatorMemoryEntry] = CommentatorMemory.recents
@@ -1015,6 +1084,7 @@ struct CommentatorOverlay: View {
                         if controller.isActive {
                             activeSection
                         }
+                        enginesSection
                         if !recents.isEmpty {
                             recentsSection
                         }
@@ -1073,6 +1143,70 @@ struct CommentatorOverlay: View {
             } else {
                 panelFocus = .firstChannel
             }
+        }
+    }
+
+    /// أولوية مشغّلات الصورة الحالية من إعدادات عبدالرحمن نفسه.
+    static var currentPicturePriority: [PlayerEngineKind] {
+        PlayerEnginePriority.resolve(
+            priorityRaw: UserDefaults.standard.string(forKey: PlayerSettings.enginePriorityKey) ?? "",
+            legacyEngineRaw: UserDefaults.standard.string(forKey: PlayerSettings.engineKey)
+                ?? PlayerEngineKind.defaultValue.rawValue
+        )
+    }
+
+    static var currentPictureEngineRaw: String {
+        currentPicturePriority.first?.rawValue ?? PlayerEngineKind.defaultValue.rawValue
+    }
+
+    /// اختيار مشغّل الصورة: يتصدّر أولويته المحفوظة (والبقية
+    /// احتياط بترتيبها)، ويُوقف الذكي حتى لا يبدّله، وينعكس فوراً
+    /// على القناة الحالية بإشعار للمشغّل المضيف.
+    private func choosePictureEngine(_ kind: PlayerEngineKind) {
+        let order = [kind] + Self.currentPicturePriority.filter { $0 != kind }
+        UserDefaults.standard.set(PlayerEnginePriority.encode(order),
+                                  forKey: PlayerSettings.enginePriorityKey)
+        smartEngineOn = false
+        UserDefaults.standard.set(false, forKey: JULLSmartEngine.enabledKey)
+        pictureEngineRaw = kind.rawValue
+        NotificationCenter.default.post(
+            name: Notification.Name("jull.pictureEngineChoice"),
+            object: nil, userInfo: ["engine": kind.rawValue]
+        )
+    }
+
+    private var enginesSection: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            sectionHeader("المشغّلات", "مشغّل الصورة ومشغّل صوت المعلّق", systemImage: "play.rectangle.on.rectangle")
+            Text("مشغّل الصورة").font(.headline).lineLimit(1)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 14) {
+                ForEach(PlayerEngineKind.available) { kind in
+                    syncButton(kind.displayName, selected: !smartEngineOn && pictureEngineRaw == kind.rawValue) {
+                        choosePictureEngine(kind)
+                    }
+                }
+                syncButton("اختيار ذكي", selected: smartEngineOn) {
+                    smartEngineOn = true
+                    UserDefaults.standard.set(true, forKey: JULLSmartEngine.enabledKey)
+                }
+            }
+            Text(smartEngineOn
+                 ? "الذكي: HDR وDolby Atmos على AVPlayer، وبقية القنوات على VLCKit، والاحتياط بأولويتك."
+                 : "اختيارك يتصدّر أولويتك وينعكس فوراً، وبقية المحركات احتياط بترتيبها إن فشل.")
+                .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            Text("مشغّل صوت المعلّق").font(.headline).lineLimit(1)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 2), spacing: 14) {
+                syncButton("VLCKit", selected: controller.audioEngineRaw == "vlc") {
+                    controller.setAudioEngine("vlc")
+                }
+                syncButton("AVPlayer", selected: controller.audioEngineRaw == "avplayer") {
+                    controller.setAudioEngine("avplayer")
+                }
+            }
+            Text("VLCKit أوسع توافقاً مع روابط Anis، وAVPlayer للروابط التي يفتحها فقط ويرجع لـVLCKit تلقائياً إن فشل. الصوت فقط دائماً بلا فيديو.")
+                .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
         }
     }
 
