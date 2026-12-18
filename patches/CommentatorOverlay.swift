@@ -1027,10 +1027,20 @@ struct CommentatorOverlay: View {
 
             if showPanel {
                 #if os(iOS)
-                    panel
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.horizontal, 12)
-                        .padding(.bottom, 12)
+                    // مثل Apple TV تماماً بطلب عبدالرحمن: عمود جانبي
+                    // عمودي في الجهة اليسرى والبث ظاهر بجانبه، لا
+                    // لوحة سفلية. الاتجاه مثبّت يساراً وداخل القائمة
+                    // يبقى عربياً RTL.
+                    HStack(spacing: 0) {
+                        panel
+                            .environment(\.layoutDirection, .rightToLeft)
+                        Spacer(minLength: 0)
+                    }
+                    .environment(\.layoutDirection, .leftToRight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.leading, 12)
+                    .padding(.vertical, 12)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                 #else
                     // قائمة جانبية عمودية في الجهة اليسرى تحديداً
                     // بطلب عبدالرحمن، والبث شغال وظاهر بجانبها ليرى
@@ -1181,8 +1191,10 @@ struct CommentatorOverlay: View {
             .frame(width: 700)
             .frame(maxHeight: .infinity)
         #else
-            .frame(maxWidth: 640)
-            .frame(maxHeight: 620)
+            // عمود يسار على الآيفون أيضاً: عرض ثابت يناسب الوضعين
+            // وارتفاع الشاشة، والبث ظاهر في بقية الشاشة.
+            .frame(width: 360)
+            .frame(maxHeight: .infinity)
         #endif
         .background(
             LinearGradient(
