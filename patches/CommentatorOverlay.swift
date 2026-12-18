@@ -204,14 +204,14 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                 nextURL = candidates[index]
                 self.fallbackURL = url
                 self.currentURL = nextURL
-                let probe = await Self.probeDetailed(nextURL)
-                if let code = probe.code {
-                    self.diagnosticText = (200...299).contains(code)
-                        ? "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? "") — أجرّب هذا المسار"
-                        : "تشخيص: الخادم رد \(code) عبر \(nextURL.host ?? "") — التوكن مرفوض من هذا الجهاز أو الشبكة"
-                } else {
-                    self.diagnosticText = "تشخيص: لا رد عبر \(nextURL.host ?? "") (خطأ شبكة \(probe.errorCode ?? 0)) — أجرّب المسار التالي"
-                }
+                // لا فحص قبل التشغيل: توكن Anis يسمح باتصال واحد
+                // فقط (مثبت: أثناء بث مفتوح يرد 401/403، وبعد
+                // تحريره 206)، ففحصنا كان يحجز الجلسة ويرفض
+                // VLCKit نفسه. ننتظر تحرير الجلسة السابقة ثم
+                // نشغّل المسار التالي مباشرة.
+                self.diagnosticText = "تشخيص: أجرّب مسار \(nextURL.host ?? "") مباشرة بلا فحص يحجز جلسة التوكن الواحدة"
+                try? await Task.sleep(for: .seconds(2))
+                guard self.isActive else { return }
             }
             self.play(url: nextURL)
             if self.offsetSeconds > 0 {
@@ -372,36 +372,17 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         reconnectAttempt = 0
         statusText = "جاري الاتصال بالمعلّق…"
         if external {
-            // فحص المسارات أولاً من هذا الجهاز نفسه: أول مسار
-            // يرد فعلاً (https/http/اسم بديل/IP) هو الذي يُشغَّل،
-            // فلا يعلّق VLCKit على نطاق محجوب شبكياً دقائق.
-            let base = url
-            Task { [weak self] in
-                guard let self, self.isActive, self.externalBaseURL == base
-                else { return }
-                let candidates = await Self.externalCandidates(base: base)
-                var chosen: URL?
-                var lastError: Int?
-                for candidate in candidates {
-                    let probe = await Self.probeDetailed(candidate)
-                    if let code = probe.code, (200...299).contains(code) {
-                        chosen = candidate
-                        self.diagnosticText = "تشخيص: الخادم رد \(code) عبر \(candidate.host ?? "") — أشغّل هذا المسار"
-                        break
-                    }
-                    lastError = probe.errorCode ?? probe.code
-                }
-                guard self.isActive, self.externalBaseURL == base else { return }
-                let playURL = chosen ?? base
-                if chosen == nil {
-                    self.diagnosticText = "تشخيص: لا رد من أي مسار (آخر خطأ \(lastError ?? 0)) — الشبكة تحجب الخادم كله"
-                }
-                self.currentURL = playURL
-                self.play(url: playURL)
-                self.startSilenceWatchdog()
-                if self.offsetSeconds > 0 {
-                    self.scheduleResume(after: self.offsetSeconds)
-                }
+            // تشغيل مباشر بلا أي فحص قبلي: توكن Anis جلسة واحدة
+            // فقط، وفحص الترويسة كان يحجزها فيرد الخادم 403 على
+            // VLCKit (مثبت تجريبياً). https أولاً، وعند الفشل
+            // يدوّر حارس الصمت على بقية المسارات.
+            let playURL = ExternalAudioStore.httpsVariant(of: url) ?? url
+            currentURL = playURL
+            diagnosticText = "تشخيص: تشغيل مباشر عبر \(playURL.host ?? "") بلا فحص يحجز جلسة التوكن"
+            play(url: playURL)
+            startSilenceWatchdog()
+            if offsetSeconds > 0 {
+                scheduleResume(after: offsetSeconds)
             }
             return
         }
@@ -1994,15 +1975,10 @@ struct CommentatorOverlay: View {
     }
 
     private func resolvedURL(for source: ExternalAudioSource) async -> URL? {
+        // بلا فحص: توكن Anis جلسة واحدة، والفحص قبل التشغيل
+        // يحجزها فيُرفض التشغيل نفسه بـ403. https مباشرة.
         guard let url = source.url else { return nil }
-        if let secure = ExternalAudioStore.httpsVariant(of: url), await probeOK(secure) {
-            if let index = externalSources.firstIndex(where: { $0.id == source.id }) {
-                externalSources[index].urlString = secure.absoluteString
-                ExternalAudioStore.sources = externalSources
-            }
-            return secure
-        }
-        return url
+        return ExternalAudioStore.httpsVariant(of: url) ?? url
     }
 
     private func testSource(_ source: ExternalAudioSource) {
@@ -2019,7 +1995,7 @@ struct CommentatorOverlay: View {
             if let code = await probe(url) {
                 sourceStatus[source.id] = (200...299).contains(code)
                     ? "✓ شغال"
-                    : "✗ رد الخادم \(code) — التوكن مرفوض من هذا الجهاز أو الشبكة"
+                    : "✗ رد الخادم \(code) — جلسة التوكن مشغولة أو مقيدة بهذه الشبكة؛ انتظر ثوانٍ واختره مباشرة"
             } else {
                 sourceStatus[source.id] = "✗ تعذر الوصول — تحقق من شبكة التلفاز"
             }
