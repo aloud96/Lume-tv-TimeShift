@@ -877,6 +877,40 @@ jobs:
           print('Trakt without client secret applied')
           PYEOF_TRAKT_PKCE
 
+      # حقن معرف Trakt وحده: inject-env.sh الأصلي يشترط السرّ مع
+      # المعرف، وتطبيقات Trakt الجديدة بلا سرّ، فلم يكن المعرف
+      # المضمّن يصل التطبيق أبداً ويطلب الربط معرفاً يدوياً.
+      - name: JULL Trakt client ID injection without secret
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_TRAKT_INJECT'
+          import pathlib
+          p = pathlib.Path('Scripts/inject-env.sh')
+          s = p.read_text()
+          old = ('if [ -n "$TRAKT_CLIENT_ID" ] && [ -n "$TRAKT_CLIENT_SECRET" ]; then\n'
+                 '    set_plist TraktClientID "$TRAKT_CLIENT_ID"\n'
+                 '    set_plist TraktClientSecret "$TRAKT_CLIENT_SECRET"\n'
+                 '    echo "Injected Trakt credentials into Info.plist"\n'
+                 'else\n'
+                 '    echo "warning: TRAKT_CLIENT_ID/SECRET not set in .env — Trakt integration will be hidden"\n'
+                 'fi')
+          new = ('if [ -n "$TRAKT_CLIENT_ID" ]; then\n'
+                 '    set_plist TraktClientID "$TRAKT_CLIENT_ID"\n'
+                 '    echo "Injected TraktClientID into Info.plist (length ${#TRAKT_CLIENT_ID})"\n'
+                 '    if [ -n "$TRAKT_CLIENT_SECRET" ]; then\n'
+                 '        set_plist TraktClientSecret "$TRAKT_CLIENT_SECRET"\n'
+                 '        echo "Injected TraktClientSecret into Info.plist"\n'
+                 '    fi\n'
+                 'else\n'
+                 '    echo "warning: TRAKT_CLIENT_ID not set in .env — Trakt smart linking unavailable"\n'
+                 'fi')
+          n = s.count(old)
+          if n != 1:
+              raise SystemExit(f'TRAKT INJECT PATCH FAILED: expected 1, found {n}')
+          p.write_text(s.replace(old, new))
+          print('trakt inject patched')
+          PYEOF_TRAKT_INJECT
+
       # منتقي مصادر الأفلام والمسلسلات بروح AIOStreams دون تورنت أو خادم:
       # تجميع نسخ اشتراكه أصلاً في Lume، ونضيف شرائح تصفية وفرزاً وشارات
       # أوضح (ترميز/Atmos/ترجمة عربية من اسم النسخة) وشارة الأفضل.
@@ -3356,7 +3390,7 @@ jobs:
           : > .env
           for k in TMDB_ACCESS_TOKEN MDBLIST_API_KEY MDBLIST_CLIENT_ID TRAKT_CLIENT_ID TRAKT_CLIENT_SECRET SIMKL_CLIENT_ID SIMKL_CLIENT_SECRET OPENSUBTITLES_API_KEY INTRO_DB_API_KEY; do
             v="${!k}"
-            if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k"; fi
+            if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k (length ${#v})"; fi
           done
 
       # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383)
