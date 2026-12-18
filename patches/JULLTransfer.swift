@@ -21,6 +21,15 @@ import SwiftUI
     import AVFoundation
     import UIKit
 #endif
+#if os(tvOS)
+    import Darwin
+
+    /// بعد استلام البيانات يطلب التطبيق إعادة فتحه لتظهر الاشتراكات؛
+    /// هذا الزر يغلقه فعلياً بدل ترك المستخدم يبحث عن الإغلاق.
+    enum JULLAppCloser {
+        static func close() { exit(0) }
+    }
+#endif
 
 // MARK: - Payload
 
@@ -252,6 +261,8 @@ enum JULLTransferError: Error {
     }
 
     struct JULLTransferReceiverView: View {
+        /// يُستدعى بعد تطبيق البيانات، ليبدّل الغطاء زر «رجوع» بزر «إغلاق التطبيق».
+        var onFinished: (() -> Void)? = nil
         @StateObject private var receiver = JULLTransferReceiver()
         @Environment(\.modelContext) private var modelContext
 
@@ -296,6 +307,7 @@ enum JULLTransferError: Error {
                     HStack(spacing: 16) {
                         Button {
                             receiver.apply(context: modelContext)
+                            onFinished?()
                         } label: {
                             Text(verbatim: "تطبيق البيانات")
                         }
@@ -316,6 +328,14 @@ enum JULLTransferError: Error {
                         Image(systemName: "checkmark.circle.fill")
                             .foregroundStyle(.green)
                     }
+                    Button {
+                        JULLAppCloser.close()
+                    } label: {
+                        Text(verbatim: "إغلاق التطبيق")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.white)
+                    .foregroundStyle(.black)
                 case .failed(let message):
                     Label {
                         Text(verbatim: message)
@@ -443,6 +463,7 @@ enum JULLTransferError: Error {
     struct JULLTransferSenderView: View {
         let payload: JULLTransferPayload
         @StateObject private var sender = JULLTransferSender()
+        @State private var showScanner = false
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
@@ -453,9 +474,9 @@ enum JULLTransferError: Error {
                     .foregroundStyle(.secondary)
 
                 switch sender.state {
-                case .idle:
+                case .idle, .scanning:
                     Button {
-                        sender.state = .scanning
+                        showScanner = true
                     } label: {
                         Label {
                             Text(verbatim: "مسح رمز Apple TV وإرسال بياناتي")
@@ -466,18 +487,6 @@ enum JULLTransferError: Error {
                     .buttonStyle(.borderedProminent)
                     .tint(.white)
                     .foregroundStyle(.black)
-                case .scanning:
-                    JULLQRScannerView { text in
-                        sender.handleScanned(text, payload: payload)
-                    }
-                    .frame(height: 320)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
-                    Button {
-                        sender.reset()
-                    } label: {
-                        Text(verbatim: "إلغاء المسح")
-                    }
-                    .buttonStyle(.borderless)
                 case .sending:
                     HStack(spacing: 10) {
                         ProgressView()
@@ -512,6 +521,43 @@ enum JULLTransferError: Error {
                     .buttonStyle(.borderless)
                 }
             }
+            .fullScreenCover(isPresented: $showScanner) {
+                ZStack {
+                    JULLQRScannerView { text in
+                        showScanner = false
+                        sender.handleScanned(text, payload: payload)
+                    }
+                    .ignoresSafeArea()
+                    // إطار توجيه ممركز في منتصف الشاشة تماماً.
+                    RoundedRectangle(cornerRadius: 24)
+                        .strokeBorder(.white, lineWidth: 3)
+                        .frame(width: 280, height: 280)
+                        .allowsHitTesting(false)
+                    VStack {
+                        Text(verbatim: "وجّه الكاميرا إلى الرمز على Apple TV")
+                            .font(.headline)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 10)
+                            .background(.black.opacity(0.55), in: Capsule())
+                            .padding(.top, 24)
+                        Spacer()
+                        Button {
+                            showScanner = false
+                        } label: {
+                            Text(verbatim: "إلغاء المسح")
+                                .font(.headline)
+                                .padding(.horizontal, 28)
+                                .padding(.vertical, 14)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.white)
+                        .foregroundStyle(.black)
+                        .padding(.bottom, 36)
+                    }
+                }
+                .background(.black)
+            }
         }
     }
 
@@ -522,7 +568,7 @@ enum JULLTransferError: Error {
         let onScan: (String) -> Void
 
         func makeUIViewController(context: Context) -> UIViewController {
-            let controller = UIViewController()
+            let controller = JULLScannerViewController()
             controller.view.backgroundColor = .black
             let label = UILabel()
             label.text = "وجّه الكاميرا إلى الرمز على Apple TV"
@@ -590,8 +636,12 @@ enum JULLTransferError: Error {
                 output.metadataObjectTypes = [.qr]
                 let preview = AVCaptureVideoPreviewLayer(session: session)
                 preview.videoGravity = .resizeAspectFill
+                // الإطار يتبع تخطيط الشاشة الكاملة في viewDidLayoutSubviews،
+                // لا حدود لحظة الإنشاء التي كانت تنزل بالكاميرا تحت.
+                if let scanner = controller as? JULLScannerViewController {
+                    scanner.previewLayer = preview
+                }
                 preview.frame = controller.view.bounds
-                // CALayer.autoresizingMask غير متاح على iOS؛ الإطار يُضبط من حدود الشاشة.
                 controller.view.layer.insertSublayer(preview, at: 0)
                 self.session = session
                 DispatchQueue.global(qos: .userInitiated).async {
@@ -612,6 +662,18 @@ enum JULLTransferError: Error {
                 session?.stopRunning()
                 onScan(value)
             }
+        }
+    }
+
+    /// شاشة مسح كاملة: طبقة المعاينة تملأ الشاشة وتُعاد مقاساتها مع كل تخطيط.
+    final class JULLScannerViewController: UIViewController {
+        var previewLayer: AVCaptureVideoPreviewLayer? {
+            didSet { view.setNeedsLayout() }
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            previewLayer?.frame = view.bounds
         }
     }
 #endif
