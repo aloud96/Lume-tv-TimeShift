@@ -290,34 +290,45 @@ struct JULLPersonView: View {
 
     private func loadAllWorks() async {
         let name = person.name
-        // 1) Provider cast strings already in the library.
-        let movieDescriptor = FetchDescriptor<Movie>(
-            predicate: #Predicate { $0.actors?.localizedStandardContains(name) == true })
-        let seriesDescriptor = FetchDescriptor<Series>(
-            predicate: #Predicate { $0.cast?.localizedStandardContains(name) == true })
-        extraMovies = (try? modelContext.fetch(movieDescriptor)) ?? []
-        extraSeries = (try? modelContext.fetch(seriesDescriptor)) ?? []
-        // 2) TMDB combined credits matched by TMDB id (Arabic names preferred).
-        guard person.tmdbPersonId > 0,
-              let token = JULLAPIKeys.resolved(for: "TMDBAccessToken"),
-              let url = URL(string: "https://api.themoviedb.org/3/person/\(person.tmdbPersonId)/combined_credits?language=ar-SA")
-        else { return }
-        var request = URLRequest(url: url)
-        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let credits = try? JSONDecoder().decode(JULLCredits.self, from: data)
-        else { return }
-        let movieIds = credits.cast.filter { $0.mediaType == "movie" }.map(\.id)
-        let tvIds = credits.cast.filter { $0.mediaType == "tv" }.map(\.id)
-        if !movieIds.isEmpty {
-            let d = FetchDescriptor<Movie>(predicate: #Predicate { movieIds.contains($0.tmdbId ?? -1) })
-            extraMovies += (try? modelContext.fetch(d)) ?? []
+        // TMDB combined credits matched by TMDB id (Arabic names preferred).
+        var movieIds: [Int] = []
+        var tvIds: [Int] = []
+        if person.tmdbPersonId > 0,
+           let token = JULLAPIKeys.resolved(for: "TMDBAccessToken"),
+           let url = URL(string: "https://api.themoviedb.org/3/person/\(person.tmdbPersonId)/combined_credits?language=ar-SA") {
+            var request = URLRequest(url: url)
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+            if let (data, response) = try? await URLSession.shared.data(for: request),
+               (response as? HTTPURLResponse)?.statusCode == 200,
+               let credits = try? JSONDecoder().decode(JULLCredits.self, from: data) {
+                movieIds = credits.cast.filter { $0.mediaType == "movie" }.map(\.id)
+                tvIds = credits.cast.filter { $0.mediaType == "tv" }.map(\.id)
+            }
         }
-        if !tvIds.isEmpty {
-            let d = FetchDescriptor<Series>(predicate: #Predicate { tvIds.contains($0.tmdbId ?? -1) })
-            extraSeries += (try? modelContext.fetch(d)) ?? []
+        // The library is huge and one title can have thousands of copies.
+        // Scanning and realising every matching copy on the main context
+        // (the old code) hung and killed the app on actor tap, so the scan
+        // runs on a background context, reads only the dedupe fields, and
+        // returns one identifier per distinct title to hydrate here.
+        let container = modelContext.container
+        let found = await Task.detached(priority: .userInitiated) {
+            JULLPersonWorksFetcher.fetch(container: container, name: name,
+                                         movieIds: movieIds, tvIds: tvIds)
+        }.value
+        extraMovies = hydrate(found.movies, as: Movie.self)
+        extraSeries = hydrate(found.series, as: Series.self)
+    }
+
+    private func hydrate<Model: PersistentModel>(_ ids: [PersistentIdentifier],
+                                                 as type: Model.Type) -> [Model] {
+        var rows: [Model] = []
+        for chunkStart in stride(from: 0, to: ids.count, by: 400) {
+            let chunk = Array(ids[chunkStart..<min(chunkStart + 400, ids.count)])
+            let descriptor = FetchDescriptor<Model>(
+                predicate: #Predicate { chunk.contains($0.persistentModelID) })
+            rows += (try? modelContext.fetch(descriptor)) ?? []
         }
+        return rows
     }
 
     // MARK: TMDB biography (real data only; absent stays absent)
@@ -339,5 +350,86 @@ struct JULLPersonView: View {
             bio = decoded
             if let biography = decoded.biography, !biography.isEmpty { return }
         }
+    }
+}
+
+/// Background scan for an actor's library works. Returns one identifier per
+/// distinct title (best copy), never managed objects across contexts.
+/// Predicate shapes mirror the proven ones in SearchFetching/GenrePageFetcher
+/// and TitleGroupStateLookup: optional-contains with `?? false`, and an
+/// optional-element array `contains` for TMDB ids, chunked under SQLite's
+/// bound-parameter cap.
+nonisolated enum JULLPersonWorksFetcher {
+    struct Found: Sendable {
+        var movies: [PersistentIdentifier] = []
+        var series: [PersistentIdentifier] = []
+    }
+
+    /// Copies scanned per query; distinct titles are what the page shows,
+    /// and a title's copies beyond this only repeat a title already found.
+    private static let scanLimit = 20_000
+
+    static func fetch(container: ModelContainer, name: String,
+                      movieIds: [Int], tvIds: [Int]) -> Found {
+        let context = ModelContext(container)
+        var found = Found()
+        var movieBest: [String: (id: PersistentIdentifier, score: Int)] = [:]
+        var seriesBest: [String: (id: PersistentIdentifier, primary: Bool)] = [:]
+
+        func consider(movie: Movie) {
+            let key = movie.tmdbId.map { "tmdb-\($0)" } ?? movie.titleGroupKey ?? movie.id
+            let score = (movie.isCategoryGroupPrimary ? 4 : 0)
+                + (movie.isWatched ? 2 : 0)
+                + (movie.watchProgress > 0 ? 1 : 0)
+            if let existing = movieBest[key], existing.score >= score { return }
+            movieBest[key] = (movie.persistentModelID, score)
+        }
+        func consider(series: Series) {
+            let key = series.tmdbId.map { "tmdb-\($0)" } ?? series.titleGroupKey ?? series.id
+            if let existing = seriesBest[key], existing.primary || !series.isCategoryGroupPrimary {
+                return
+            }
+            seriesBest[key] = (series.persistentModelID, series.isCategoryGroupPrimary)
+        }
+
+        // 1) Provider cast strings already in the library.
+        var movieName = FetchDescriptor<Movie>(
+            predicate: #Predicate { ($0.actors?.localizedStandardContains(name) ?? false) })
+        movieName.fetchLimit = scanLimit
+        movieName.propertiesToFetch = [\Movie.id, \Movie.tmdbId, \Movie.titleGroupKey,
+                                       \Movie.isCategoryGroupPrimary, \Movie.isWatched,
+                                       \Movie.watchProgress]
+        for movie in (try? context.fetch(movieName)) ?? [] { consider(movie: movie) }
+
+        var seriesName = FetchDescriptor<Series>(
+            predicate: #Predicate { ($0.cast?.localizedStandardContains(name) ?? false) })
+        seriesName.fetchLimit = scanLimit
+        seriesName.propertiesToFetch = [\Series.id, \Series.tmdbId, \Series.titleGroupKey,
+                                        \Series.isCategoryGroupPrimary]
+        for series in (try? context.fetch(seriesName)) ?? [] { consider(series: series) }
+
+        // 2) TMDB combined credits matched by TMDB id, chunked.
+        for chunkStart in stride(from: 0, to: movieIds.count, by: 400) {
+            let chunk: [Int?] = movieIds[chunkStart..<min(chunkStart + 400, movieIds.count)]
+                .map { Optional($0) }
+            var descriptor = FetchDescriptor<Movie>(
+                predicate: #Predicate { chunk.contains($0.tmdbId) })
+            descriptor.fetchLimit = scanLimit
+            descriptor.propertiesToFetch = movieName.propertiesToFetch
+            for movie in (try? context.fetch(descriptor)) ?? [] { consider(movie: movie) }
+        }
+        for chunkStart in stride(from: 0, to: tvIds.count, by: 400) {
+            let chunk: [Int?] = tvIds[chunkStart..<min(chunkStart + 400, tvIds.count)]
+                .map { Optional($0) }
+            var descriptor = FetchDescriptor<Series>(
+                predicate: #Predicate { chunk.contains($0.tmdbId) })
+            descriptor.fetchLimit = scanLimit
+            descriptor.propertiesToFetch = seriesName.propertiesToFetch
+            for series in (try? context.fetch(descriptor)) ?? [] { consider(series: series) }
+        }
+
+        found.movies = movieBest.values.map(\.id)
+        found.series = seriesBest.values.map(\.id)
+        return found
     }
 }
