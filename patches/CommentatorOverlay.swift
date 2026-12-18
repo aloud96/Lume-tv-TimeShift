@@ -1048,13 +1048,20 @@ struct CommentatorOverlay: View {
                         .padding(.horizontal, 12)
                         .padding(.bottom, 12)
                 #else
-                    // قائمة جانبية عمودية بطلب عبدالرحمن: البث شغال
-                    // وظاهر بجانبها ليرى ويزامن، لا لوحة سفلية تغطيه.
-                    panel
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
-                        .padding(.trailing, 36)
-                        .padding(.vertical, 36)
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                    // قائمة جانبية عمودية في الجهة اليسرى تحديداً
+                    // بطلب عبدالرحمن، والبث شغال وظاهر بجانبها ليرى
+                    // ويزامن. الاتجاه مثبّت يساراً مهما كانت لغة
+                    // الجهاز، وداخل القائمة يبقى عربياً RTL.
+                    HStack(spacing: 0) {
+                        panel
+                            .environment(\.layoutDirection, .rightToLeft)
+                        Spacer(minLength: 0)
+                    }
+                    .environment(\.layoutDirection, .leftToRight)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .padding(.leading, 36)
+                    .padding(.vertical, 36)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                 #endif
             }
             #if os(iOS)
