@@ -115,23 +115,27 @@ struct JULLPersonView: View {
         }
     }
 
-    private var totalCount: Int { movies.count + seriesList.count }
-
     // MARK: Body
 
     var body: some View {
-        ScrollView {
+        // Compute each deduped list once per render: the computed
+        // properties rebuild and re-sort on every access, and this body
+        // (plus the header count) used to access them many times, which
+        // can hang the main thread for a prolific actor.
+        let movies = self.movies
+        let seriesList = self.seriesList
+        return ScrollView {
             VStack(alignment: .leading, spacing: 28) {
-                header
+                header(count: movies.count + seriesList.count)
                 sortBar
-                if totalCount == 0 {
+                if movies.isEmpty && seriesList.isEmpty {
                     Text("لا أعمال لهذا الممثل في مكتبتك بعد. تظهر الأعمال هنا متى ارتبطت بيانات الطاقم بعناوين اشتراكك.")
                         .foregroundStyle(.secondary)
                 }
                 if !movies.isEmpty {
                     sectionTitle("أفلام", count: movies.count)
                     grid {
-                        ForEach(movies) { movie in
+                        ForEach(movies, id: \.persistentModelID) { movie in
                             NavigationLink(value: movie) {
                                 MovieCardView(movie: movie, fillsWidth: true)
                                     .overlay(alignment: .topTrailing) {
@@ -148,7 +152,7 @@ struct JULLPersonView: View {
                 if !seriesList.isEmpty {
                     sectionTitle("مسلسلات", count: seriesList.count)
                     grid {
-                        ForEach(seriesList) { series in
+                        ForEach(seriesList, id: \.persistentModelID) { series in
                             NavigationLink(value: series) {
                                 SeriesCardView(series: series, fillsWidth: true)
                                     .overlay(alignment: .topTrailing) {
@@ -172,7 +176,7 @@ struct JULLPersonView: View {
         .task(id: person.tmdbPersonId) { await loadBio(); await loadAllWorks() }
     }
 
-    private var header: some View {
+    private func header(count: Int) -> some View {
         HStack(alignment: .top, spacing: 24) {
             CachedAsyncImage(
                 url: TMDBClient.profileURL(bio?.profilePath ?? person.profilePath, size: "w342"),
@@ -201,7 +205,7 @@ struct JULLPersonView: View {
                     Text(meta)
                         .foregroundStyle(.secondary)
                 }
-                Text("\(totalCount) عنواناً في مكتبتك")
+                Text("\(count) عنواناً في مكتبتك")
                     .font(.headline)
                 if let biography = bio?.biography, !biography.isEmpty {
                     Text(biography)
