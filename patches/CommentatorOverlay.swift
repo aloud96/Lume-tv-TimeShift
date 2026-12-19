@@ -360,9 +360,10 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         currentURL = url
         externalBaseURL = external ? url : nil
         isExternalSource = external
-        // فرق متراكم شاذ (مثل -25) لا يُستعاد كما هو: حد واقعي
-        // للمزامنة ±20 ثانية.
-        offsetSeconds = min(max(initialOffset, -20), 20)
+        // فرق عبدالرحمن المقاس نحو دقيقتين (صورة اشتراكه متأخرة)،
+        // فحد المزامنة ±300 ثانية لا ±20. إيقاف قراءة FoX 90 ثانية
+        // ثم الاستئناف أعاد صوتاً متصلاً من نقطة الإيقاف (مختبر).
+        offsetSeconds = min(max(initialOffset, -300), 300)
         playStrategy = 0
         hasPlayedOnce = false
         diagnosticText = ""
@@ -441,7 +442,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// تعديل الفرق المسجل دون لمس التشغيل، عند إيقاف الصورة
     /// الرئيسية: الصورة تتأخر فالمعلّق يتقدم نسبياً بنفس المدة.
     func adjustOffset(by delta: Double) {
-        offsetSeconds = min(max(offsetSeconds + delta, -20), 20)
+        offsetSeconds = min(max(offsetSeconds + delta, -300), 300)
     }
 
     /// تسليح صورة المعلّق للاستوديو فقط، دون تغيير تفضيل PiP
@@ -556,7 +557,7 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
     /// بالتجربة مثل تطبيق JULL الأصلي.
     func shift(by delta: Double) {
         guard isActive else { return }
-        offsetSeconds = min(max(offsetSeconds + delta, -20), 20)
+        offsetSeconds = min(max(offsetSeconds + delta, -300), 300)
         if delta > 0 {
             // ضغطة ثانية أثناء الإيقاف تُضاف للمدة المتبقية فعلاً،
             // لا تستبدلها، فيطابق العدّاد ما سيحدث.
@@ -924,6 +925,15 @@ struct CommentatorOverlay: View {
     @State private var picturePauseRemaining: Double = 0
     @State private var picturePauseTask: Task<Void, Never>?
     @State private var picturePauseMessage: String?
+    /// مزامنة ذكية بحدث: لحظة سماع الحدث في المعلّق ولحظة رؤيته
+    /// في الصورة، والفرق بينهما يُطبَّق تلقائياً. بصمة صوت تلقائية
+    /// كاملة تحتاج التقاط PCM من محركي الصورة والمعلّق، وVLCKit
+    /// لا يعرضه، واتصال تحليل ثانٍ يحجز جلسة توكن Anis الواحدة
+    /// ويزاحم اشتراك الصورة، فعلامة الحدث هي المسار الصادق على
+    /// الجهاز بلا سحابة وبلا تغيير المشغّل وبلا جلسة إضافية.
+    @State private var eventMarkCommentator: Date?
+    @State private var eventMarkPicture: Date?
+    @State private var smartSyncMessage: String?
     @State private var showSearchField = false
     @State private var searchTotal = 0
     @State private var searchLimit = 30
@@ -1462,9 +1472,36 @@ struct CommentatorOverlay: View {
                 syncButton("تصفير الفرق") { controller.resync(); saveCurrentToMemory() }
             }
 
+            Text("مزامنة ذكية بحدث").font(.headline).lineLimit(1)
+            Text("عند صافرة أو هتاف هدف: اضغط «سمعتها في المعلّق» لحظة سماعها، و«شاهدتها في الصورة» لحظة رؤيتها، بأي ترتيب، وأحسب الفرق وأطبّقه تلقائياً حتى خمس دقائق.")
+                .font(.callout).foregroundStyle(.secondary)
+                .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 2), spacing: 10) {
+                syncButton(eventMarkCommentator == nil ? "سمعتها في المعلّق الآن" : "✓ سُجلت في المعلّق",
+                           selected: eventMarkCommentator != nil) { markEvent(commentator: true) }
+                syncButton(eventMarkPicture == nil ? "شاهدتها في الصورة الآن" : "✓ سُجلت في الصورة",
+                           selected: eventMarkPicture != nil) { markEvent(commentator: false) }
+            }
+            if eventMarkCommentator != nil || eventMarkPicture != nil {
+                syncButton("إلغاء العلامتين") {
+                    eventMarkCommentator = nil; eventMarkPicture = nil; smartSyncMessage = nil
+                }
+            }
+            if let smartSyncMessage {
+                Text(smartSyncMessage).font(.callout).foregroundStyle(.green)
+                    .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 10) {
+                ForEach([30.0, 60.0, 120.0], id: \.self) { seconds in
+                    syncButton("تأخير المعلّق \(Int(seconds)) ث") {
+                        controller.shift(by: seconds); saveCurrentToMemory()
+                    }
+                }
+            }
+
             Text("إيقاف الصورة للمزامنة").font(.headline).lineLimit(1)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 10) {
-                ForEach([1.0, 2.0, 3.0, 5.0], id: \.self) { seconds in
+                ForEach([1.0, 2.0, 3.0, 5.0, 10.0, 30.0, 60.0, 120.0], id: \.self) { seconds in
                     syncButton(String(format: "%.0f ث", seconds)) { pausePicture(seconds: seconds) }
                         .disabled(picturePauseRemaining > 0)
                 }
@@ -2075,6 +2112,40 @@ struct CommentatorOverlay: View {
         if name.contains("ثمانية") || lower.contains("thmanyah") { return 40 }
         if name.contains("أبوظبي") { return 50 }
         return 60
+    }
+
+    /// علامة حدث للمزامنة الذكية: الفرق بين لحظتي الحدث في
+    /// المعلّق والصورة هو فرق التوقيت نفسه، يُطبَّق فور اكتمال
+    /// العلامتين: المعلّق المتقدم يُؤخَّر بإيقافه، والصورة
+    /// المتقدمة تُوقَف حتى يلحقها المعلّق، ويُحفظ الفرق للزوج.
+    private func markEvent(commentator: Bool) {
+        if commentator { eventMarkCommentator = Date() } else { eventMarkPicture = Date() }
+        guard let heard = eventMarkCommentator, let seen = eventMarkPicture else {
+            smartSyncMessage = commentator
+                ? "سجلت لحظة الحدث في المعلّق، اضغط «شاهدتها في الصورة» عند رؤيتها."
+                : "سجلت لحظة الحدث في الصورة، اضغط «سمعتها في المعلّق» عند سماعها."
+            return
+        }
+        eventMarkCommentator = nil; eventMarkPicture = nil
+        let delta = seen.timeIntervalSince(heard)
+        guard abs(delta) <= 300 else {
+            smartSyncMessage = "الفرق أكبر من خمس دقائق، أعد العلامتين على حدث واحد."
+            return
+        }
+        if delta > 0.3 {
+            controller.shift(by: delta)
+            saveCurrentToMemory()
+            smartSyncMessage = "المعلّق كان متقدماً \(String(format: "%.1f", delta)) ث، أخّرته تلقائياً حتى يطابق الصورة."
+        } else if delta < -0.3 {
+            guard NowPlayingService.shared.jullMainIsPlaying else {
+                smartSyncMessage = "الصورة متقدمة \(String(format: "%.1f", -delta)) ث لكنها متوقفة أصلاً، شغّلها ثم أعد العلامتين."
+                return
+            }
+            smartSyncMessage = "الصورة كانت متقدمة \(String(format: "%.1f", -delta)) ث، أوقفتها تلقائياً حتى يلحقها المعلّق."
+            pausePicture(seconds: -delta)
+        } else {
+            smartSyncMessage = "الصورة والمعلّق متطابقان تقريباً، لا ضبط لازم."
+        }
     }
 
     /// إيقاف الصورة الرئيسية مدة معلومة عبر نقل التشغيل المشترك
