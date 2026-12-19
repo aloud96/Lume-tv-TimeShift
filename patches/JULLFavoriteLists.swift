@@ -151,14 +151,18 @@ struct JULLLiveChannelMenuModifier: ViewModifier {
     var onStartMultiView: (() -> Void)?
     var onRemoveFromRecents: (() -> Void)?
 
-    @State private var showingLists = false
-
     func body(content: Content) -> some View {
         content
             .contextMenu {
                 FavoriteMenuItems.favorite(isFavorite: isFavorite, action: onToggleFavorite)
                 Button {
-                    showingLists = true
+                    // ورقة واحدة على مستوى التطبيق: ورقة لكل خلية قناة
+                    // تجعل فتح المنتقي يعيد رسم الدليل الضخم فيعلّق.
+                    NotificationCenter.default.post(
+                        name: .jullShowFavoriteListPicker,
+                        object: nil,
+                        userInfo: ["channelID": stream.id, "channelName": stream.name]
+                    )
                 } label: {
                     Label("قوائم المفضلة…", systemImage: "list.star")
                 }
@@ -170,8 +174,32 @@ struct JULLLiveChannelMenuModifier: ViewModifier {
                     FavoriteMenuItems.removeFromRecents(onRemoveFromRecents)
                 }
             }
-            .sheet(isPresented: $showingLists) {
-                JULLFavoriteListPickerView(channelID: stream.id, channelName: stream.name)
+    }
+}
+
+extension Notification.Name {
+    static let jullShowFavoriteListPicker = Notification.Name("jull.showFavoriteListPicker")
+}
+
+private struct JULLFavoriteListPickerItem: Identifiable {
+    let channelID: String
+    let channelName: String
+    var id: String { channelID }
+}
+
+/// عارض ورقة منتقي القوائم الوحيد، يُركّب مرة على جذر التطبيق.
+struct JULLFavoriteListPickerPresenter: ViewModifier {
+    @State private var item: JULLFavoriteListPickerItem?
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: .jullShowFavoriteListPicker)) { note in
+                guard let id = note.userInfo?["channelID"] as? String,
+                      let name = note.userInfo?["channelName"] as? String else { return }
+                item = JULLFavoriteListPickerItem(channelID: id, channelName: name)
+            }
+            .sheet(item: $item) { item in
+                JULLFavoriteListPickerView(channelID: item.channelID, channelName: item.channelName)
             }
     }
 }
@@ -317,8 +345,8 @@ struct JULLFavoriteListsManagerView: View {
     @State private var renamingList: JULLFavoriteList?
     @State private var renameText = ""
     @State private var deletingList: JULLFavoriteList?
-    @Query(filter: #Predicate<Category> { $0.typeRaw == "live" && $0.isHidden == false })
-    private var liveCategories: [Category]
+    @Environment(\.modelContext) private var modelContext
+    @State private var liveCategories: [Category] = []
     @State private var renamingCategory: Category?
     @State private var categoryRenameText = ""
     @State private var categorySearch = ""
@@ -431,6 +459,16 @@ struct JULLFavoriteListsManagerView: View {
             }
         }
         .environment(\.layoutDirection, .rightToLeft)
+        .task {
+            // جلب مقيد مرة واحدة: @Query بلا قيد على كل مجلدات
+            // البث يعلّق المدير مع مكتبة ضخمة؛ البحث يصفّي الذاكرة.
+            var descriptor = FetchDescriptor<Category>(
+                predicate: #Predicate { $0.typeRaw == "live" && $0.isHidden == false },
+                sortBy: [SortDescriptor(\.sortOrder)]
+            )
+            descriptor.fetchLimit = 2000
+            liveCategories = (try? modelContext.fetch(descriptor)) ?? []
+        }
     }
 
     private var renamingBinding: Binding<Bool> {
