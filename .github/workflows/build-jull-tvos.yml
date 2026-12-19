@@ -3650,6 +3650,99 @@ jobs:
           print("JULL favorite lists step applied")
           PYEOF_FAVLISTS
 
+      # شاشة إدارة المحتوى على Apple TV كانت تنهار ويصعب تحركها مع
+      # مكتبة ضخمة: جلب كل التصنيفات بلا قيد، حساب مصفوفة ترتيب
+      # كاملة مع كل حركة تركيز، ورسم آلاف الصفوف بأربعة أهداف
+      # تركيز لكل صف. الإصلاح: جلب مقيد بالنوع وقائمة التشغيل،
+      # نافذة رسم محدودة تتوسع قبل بلوغ التركيز آخرها، إلغاء
+      # حساب الترتيب الكامل، كتابة المتغير فقط في الإجراءات
+      # الجماعية، وتعريب الشاشة.
+      - name: JULL content management tvOS crash and focus fix
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CONTENT'
+          import pathlib, sys
+          def patch(path, pairs):
+              p = pathlib.Path(path); s = p.read_text()
+              for old, new in pairs:
+                  if s.count(old) != 1:
+                      print(f"ANCHOR FAIL {path}: {old[:70]!r} count={s.count(old)}"); sys.exit(1)
+                  s = s.replace(old, new)
+              p.write_text(s); print(f"patched {path}")
+
+          # --- جلب مقيد بدل @Query لكل التصنيفات ---
+          patch("Lume/Views/Settings/ContentManagementView.swift", [
+              ("    @Query private var playlists: [Playlist]\n",
+               "    @Query private var playlists: [Playlist]\n    @Environment(\\.modelContext) private var modelContext\n"),
+              ("    @Query private var allCategories: [Category]\n", ""),
+              ('        "\\(playlistPrefix)|\\(selectedType.rawValue)|\\(allCategories.count)"\n',
+               '        "\\(playlistPrefix)|\\(selectedType.rawValue)"\n'),
+              ("""        categories = allCategories
+                      .filter { $0.typeRaw == selectedType.rawValue && $0.id.hasPrefix(prefix) }
+                      .sorted { lhs, rhs in
+                          (lhs.customOrder ?? lhs.sortOrder, lhs.name) < (rhs.customOrder ?? rhs.sortOrder, rhs.name)
+                      }
+          """,
+               """        let typeRaw = selectedType.rawValue
+                  let descriptor = FetchDescriptor<Category>(
+                      predicate: #Predicate { $0.typeRaw == typeRaw && $0.id.starts(with: prefix) }
+                  )
+                  categories = ((try? modelContext.fetch(descriptor)) ?? [])
+                      .sorted { lhs, rhs in
+                          (lhs.customOrder ?? lhs.sortOrder, lhs.name) < (rhs.customOrder ?? rhs.sortOrder, rhs.name)
+                      }
+          """),
+              ('                        Text("Content")\n', '                        Text("المحتوى")\n'),
+              ('                                    Text("Favorites")\n', '                                    Text("المفضلة")\n'),
+              ('                TVSettingsSectionLabel("Categories")\n', '                TVSettingsSectionLabel("المجلدات")\n'),
+              ('                Text("Move up or down to position, then select to place. Press Menu to cancel.")\n',
+               '                Text("حرّك لأعلى أو أسفل ثم اختر للوضع. اضغط Menu للإلغاء.")\n'),
+              ('            if categories.isEmpty {\n                Text("Nothing to manage yet. Sync this playlist first.")\n',
+               '            if categories.isEmpty {\n                Text("لا شيء لإدارته بعد. زامن قائمة التشغيل أولاً.")\n'),
+          ])
+
+          # --- نافذة رسم محدودة + إلغاء حساب الترتيب الكامل ---
+          patch("Lume/Views/Settings/TVReorderableContentList.swift", [
+              ("        @State private var working: [Item]?\n",
+               "        @State private var working: [Item]?\n        @State private var visibleCount = 60\n"),
+              ("""        private var orderKey: [String] {
+                      displayed.map(\\.id)
+                  }
+
+          """, ""),
+              ("                ForEach(displayed, id: \\.id) { item in\n",
+               "                ForEach(Array(displayed.prefix(visibleCount)), id: \\.id) { item in\n"),
+              ("                if liftedID != nil { focusBarrier }\n            }\n            .focusSection()\n            .animation(.easeOut(duration: 0.2), value: orderKey)\n",
+               "                if liftedID != nil { focusBarrier }\n\n                if visibleCount < displayed.count {\n                    Button(\"عرض المزيد (\\(displayed.count - visibleCount))\") {\n                        visibleCount += 120\n                    }\n                    .buttonStyle(TVContentActionButtonStyle())\n                    .onAppear { visibleCount += 120 }\n                }\n            }\n            .focusSection()\n"),
+              ("            .onChange(of: focusedID) { _, newValue in\n                guard let liftedID, newValue != liftedID else { return }\n                focusedID = liftedID\n            }\n",
+               "            .onChange(of: focusedID) { _, newValue in\n                if let newValue, let index = displayed.firstIndex(where: { $0.id == newValue }),\n                   index >= visibleCount - 15 {\n                    visibleCount = min(displayed.count, visibleCount + 120)\n                }\n                guard let liftedID, newValue != liftedID else { return }\n                focusedID = liftedID\n            }\n            .onChange(of: items.count) { _, _ in visibleCount = 60 }\n"),
+              ('                                Text("Channels")\n', '                                Text("القنوات")\n'),
+          ])
+
+          # --- كتابة المتغير فقط في الإجراءات الجماعية ---
+          patch("Lume/Models/ContentOrganizing.swift", [
+              ("        for item in items {\n            item.customOrder = nil\n        }\n",
+               "        for item in items where item.customOrder != nil {\n            item.customOrder = nil\n        }\n"),
+              ("        for item in items {\n            item.isHidden = false\n        }\n",
+               "        for item in items where item.isHidden {\n            item.isHidden = false\n        }\n"),
+              ("        for item in items {\n            item.isHidden = true\n        }\n",
+               "        for item in items where !item.isHidden {\n            item.isHidden = true\n        }\n"),
+              ("        for (index, item) in arranged.enumerated() {\n            item[keyPath: keyPath] = index\n        }\n",
+               "        for (index, item) in arranged.enumerated() where item[keyPath: keyPath] != index {\n            item[keyPath: keyPath] = index\n        }\n"),
+          ])
+
+          # --- تعريب أزرار الإجراءات وأنواع التصنيف ---
+          patch("Lume/Views/Settings/ContentBulkActions.swift", [
+              ('                Button("Show All", action: showAll)\n                Button("Hide All", action: hideAll)\n                Button("Reset", action: reset)\n',
+               '                Button("إظهار الكل", action: showAll)\n                Button("إخفاء الكل", action: hideAll)\n                Button("إعادة تعيين", action: reset)\n'),
+          ])
+          patch("Lume/Models/Category.swift", [
+              ('        case .live: "Live TV"\n        case .vod: "Movies"\n        case .series: "Series"\n',
+               '        case .live: "البث المباشر"\n        case .vod: "الأفلام"\n        case .series: "المسلسلات"\n'),
+          ])
+          print("JULL content management crash/focus fix applied")
+          PYEOF_CONTENT
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
