@@ -3647,6 +3647,41 @@ jobs:
                "            }\n"
                "            .sheet(isPresented: $showingArrange) {\n"),
           ])
+          # عارض ورقة منتقي القوائم الوحيد على جذر التطبيق، بدل
+          # ورقة لكل خلية قناة تعيد رسم الدليل الضخم فتعلّق.
+          patch("Lume/LumeApp.swift", [
+              ("            ContentView()\n"
+               "                .environment(TraktService.shared)\n",
+               "            ContentView()\n"
+               "                .modifier(JULLFavoriteListPickerPresenter())\n"
+               "                .environment(TraktService.shared)\n"),
+          ])
+          # حوار إجراءات قناة الدليل (ضغطة مطولة على Apple TV) يحمل
+          # «قوائم المفضلة…» أيضاً، وإجراء وصول مماثل.
+          patch("Lume/Views/LiveTV/EPG/EPGGridScroller.swift", [
+              ("                FavoriteMenuItems.startMultiView { onStartMultiView(row.stream) }\n",
+               "                FavoriteMenuItems.startMultiView { onStartMultiView(row.stream) }\n"
+               "                Button {\n"
+               "                    let channelID = row.stream.id\n"
+               "                    let channelName = row.stream.name\n"
+               "                    Task { @MainActor in\n"
+               "                        try? await Task.sleep(for: .milliseconds(400))\n"
+               "                        NotificationCenter.default.post(\n"
+               "                            name: .jullShowFavoriteListPicker, object: nil,\n"
+               "                            userInfo: [\"channelID\": channelID, \"channelName\": channelName])\n"
+               "                    }\n"
+               "                } label: {\n"
+               "                    Label(\"قوائم المفضلة…\", systemImage: \"list.star\")\n"
+               "                }\n"),
+              ("                recordChannel?.accessibilityAction(for: stream)\n",
+               "                UIAccessibilityCustomAction(name: \"قوائم المفضلة…\") { _ in\n"
+               "                    NotificationCenter.default.post(\n"
+               "                        name: .jullShowFavoriteListPicker, object: nil,\n"
+               "                        userInfo: [\"channelID\": stream.id, \"channelName\": stream.name])\n"
+               "                    return true\n"
+               "                },\n"
+               "                recordChannel?.accessibilityAction(for: stream)\n"),
+          ])
           print("JULL favorite lists step applied")
           PYEOF_FAVLISTS
 
