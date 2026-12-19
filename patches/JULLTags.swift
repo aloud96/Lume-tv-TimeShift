@@ -272,7 +272,7 @@ struct JULLTaggedTitlesView: View {
     @State private var movies: [Movie] = []
     @State private var series: [Series] = []
 
-    private let columns = [GridItem(.adaptive(minimum: 170), spacing: 18)]
+    private let columns = [GridItem(.adaptive(minimum: PosterCardMetrics.gridMinimum), spacing: PosterCardMetrics.gridSpacing)]
 
     var body: some View {
         NavigationStack {
@@ -291,18 +291,18 @@ struct JULLTaggedTitlesView: View {
                         }
                         .padding(.top, 40)
                     } else {
-                        LazyVGrid(columns: columns, spacing: 22) {
+                        LazyVGrid(columns: columns, spacing: PosterCardMetrics.gridSpacing) {
                             ForEach(movies) { movie in
                                 NavigationLink(value: movie) {
                                     posterCard(name: movie.name, icon: movie.streamIcon)
                                 }
-                                .buttonStyle(.plain)
+                                .posterCardButtonStyle()
                             }
                             ForEach(series) { show in
                                 NavigationLink(value: show) {
                                     posterCard(name: show.name, icon: show.cover)
                                 }
-                                .buttonStyle(.plain)
+                                .posterCardButtonStyle()
                             }
                         }
                     }
@@ -372,14 +372,15 @@ struct JULLTaggedTitlesView: View {
                         }
                 }
             }
-            .frame(height: 240)
-            .frame(maxWidth: .infinity)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .posterArtworkFrame(fillsWidth: true)
+            .clipShape(RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius, style: .continuous))
 
             Text(verbatim: name)
-                .font(.callout.weight(.semibold))
-                .lineLimit(2)
+                .font(PosterCardMetrics.titleFont)
+                .lineLimit(2, reservesSpace: true)
+                .truncationMode(.tail)
                 .multilineTextAlignment(.leading)
+                .posterTitleFrame(fillsWidth: true)
         }
     }
 

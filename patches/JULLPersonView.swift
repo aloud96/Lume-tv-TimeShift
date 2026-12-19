@@ -145,7 +145,7 @@ struct JULLPersonView: View {
                                         progressBar(movie)
                                     }
                             }
-                            .buttonStyle(.plain)
+                            .posterCardButtonStyle()
                         }
                     }
                 }
@@ -159,7 +159,7 @@ struct JULLPersonView: View {
                                         ratingPill(Double(series.rating ?? "") ?? 0)
                                     }
                             }
-                            .buttonStyle(.plain)
+                            .posterCardButtonStyle()
                         }
                     }
                 }
@@ -246,9 +246,9 @@ struct JULLPersonView: View {
 
     private func grid<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: 170), spacing: 20)],
+            columns: [GridItem(.adaptive(minimum: PosterCardMetrics.gridMinimum), spacing: PosterCardMetrics.gridSpacing)],
             alignment: .leading,
-            spacing: 24
+            spacing: PosterCardMetrics.gridSpacing
         ) {
             content()
         }
