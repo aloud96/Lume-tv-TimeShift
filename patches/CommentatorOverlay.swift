@@ -918,7 +918,6 @@ struct CommentatorOverlay: View {
     @State private var newSourceName = ""
     @State private var newSourceText = ""
     @State private var editingSourceID: UUID?
-    @State private var sourceStatus: [UUID: String] = [:]
     @State private var importMessage: String?
     @State private var quickChannels: [LiveStream] = []
     @State private var quickLoaded = false
@@ -1813,7 +1812,6 @@ struct CommentatorOverlay: View {
         }
         externalSources = []
         ExternalAudioStore.sources = []
-        sourceStatus = [:]
         editingSourceID = nil
         CommentatorMemory.recents = CommentatorMemory.recents.filter {
             $0.isExternal != true && !deletedURLs.contains($0.urlString)
@@ -1875,12 +1873,6 @@ struct CommentatorOverlay: View {
                                             .font(.headline.weight(.semibold))
                                             .lineLimit(2)
                                             .fixedSize(horizontal: false, vertical: true)
-                                        if let status = sourceStatus[source.id] {
-                                            Text(status)
-                                                .font(.caption)
-                                                .lineLimit(2)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
                                     }
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 }
@@ -1890,15 +1882,8 @@ struct CommentatorOverlay: View {
                             }
                             .buttonStyle(CommentatorFocusButtonStyle())
 
-                            HStack(spacing: 10) {
-                            Button("اختبار") { testSource(source) }
-                                .font(.headline)
-                                .lineLimit(1)
-                                
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 12)
-                                .buttonStyle(CommentatorFocusButtonStyle())
                             if showSourceForm {
+                            HStack(spacing: 10) {
                             Button {
                                 editingSourceID = source.id
                                 newSourceName = source.name
@@ -1913,7 +1898,6 @@ struct CommentatorOverlay: View {
                             Button(role: .destructive) {
                                 externalSources.removeAll { $0.id == source.id }
                                 ExternalAudioStore.sources = externalSources
-                                sourceStatus[source.id] = nil
                             } label: {
                                 Image(systemName: "trash")
                             }
@@ -2019,56 +2003,11 @@ struct CommentatorOverlay: View {
                 : "هذا المصدر موجود أصلاً."
         }
         ExternalAudioStore.sources = externalSources
-        // اختبار فوري بعد الاستيراد حتى يعرف عبدالرحمن أن المصدر
-        // شغال قبل المباراة، لا أثناءها.
-        for source in externalSources.suffix(3) {
-            testSource(source)
-        }
+        // بلا اختبار بعد الاستيراد: أي فحص يحجز جلسة توكن المصدر
+        // الواحدة فيُرفض التشغيل نفسه. الاختيار المباشر هو الاختبار.
         editingSourceID = nil
         newSourceName = ""
         newSourceText = ""
-    }
-
-    /// اختبار بتعريف VLC، وتجربة https أولاً للروابط http؛ عند نجاحها
-    /// يُحفظ الرابط الآمن مكان القديم حتى يعمل التشغيل على التلفاز.
-    /// فحص يكتفي بترويسة الرد ويلغي فوراً: `data(for:)` على بث
-    /// مباشر لا ينتهي قد ينتظر حتى المهلة فيبدو المصدر ميتاً وهو
-    /// شغال. يُرجع رمز HTTP لعرضه بصدق بدل رسالة عامة.
-    private func probe(_ url: URL) async -> Int? {
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("bytes=0-1023", forHTTPHeaderField: "Range")
-        request.setValue("VLC/3.0.20 LibVLC/3.0.20", forHTTPHeaderField: "User-Agent")
-        request.timeoutInterval = 12
-        return await withCheckedContinuation { continuation in
-            let lock = NSLock()
-            var resumed = false
-            func finish(_ code: Int?) {
-                lock.lock()
-                defer { lock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(returning: code)
-            }
-            let task = URLSession.shared.dataTask(with: request) { _, response, _ in
-                finish((response as? HTTPURLResponse)?.statusCode)
-            }
-            task.resume()
-            Task {
-                try? await Task.sleep(for: .seconds(1))
-                // وصلت الترويسة والبث مستمر: لا ننتظر جسماً لا ينتهي.
-                if task.response != nil {
-                    let code = (task.response as? HTTPURLResponse)?.statusCode
-                    task.cancel()
-                    finish(code)
-                }
-            }
-        }
-    }
-
-    private func probeOK(_ url: URL) async -> Bool {
-        guard let code = await probe(url) else { return false }
-        return (200...299).contains(code)
     }
 
     private func resolvedURL(for source: ExternalAudioSource) async -> URL? {
@@ -2076,27 +2015,6 @@ struct CommentatorOverlay: View {
         // يحجزها فيُرفض التشغيل نفسه بـ403. https مباشرة.
         guard let url = source.url else { return nil }
         return ExternalAudioStore.httpsVariant(of: url) ?? url
-    }
-
-    private func testSource(_ source: ExternalAudioSource) {
-        guard source.url != nil else {
-            sourceStatus[source.id] = "✗ رابط ناقص أو غير صالح"
-            return
-        }
-        sourceStatus[source.id] = "جارٍ الاختبار..."
-        Task {
-            guard let url = await resolvedURL(for: source) else {
-                sourceStatus[source.id] = "✗ رابط ناقص أو غير صالح"
-                return
-            }
-            if let code = await probe(url) {
-                sourceStatus[source.id] = (200...299).contains(code)
-                    ? "✓ شغال"
-                    : "✗ رد الخادم \(code) — جلسة التوكن مشغولة أو مقيدة بهذه الشبكة؛ انتظر ثوانٍ واختره مباشرة"
-            } else {
-                sourceStatus[source.id] = "✗ تعذر الوصول — تحقق من شبكة التلفاز"
-            }
-        }
     }
 
     private func pickExternal(_ source: ExternalAudioSource) {
