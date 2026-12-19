@@ -326,14 +326,16 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
                     self.silentSince = nil
                     if self.engineIsPlaying, self.pauseRemaining <= 0 {
                         self.hasPlayedOnce = true
-                        self.reconnectAttempt = 0
-                        self.statusText = "المعلّق يعمل"
+                        if self.reconnectAttempt != 0 { self.reconnectAttempt = 0 }
+                        // كتابة نفس القيمة كل ثانيتين كانت تعيد رسم
+                        // عمود المعلّق كله فيعلّق النزول بالريموت.
+                        if self.statusText != "المعلّق يعمل" { self.statusText = "المعلّق يعمل" }
                     }
                 } else if let since = self.silentSince {
                     // بدء بث TS صوتي قد يحتاج فحصاً وتخزيناً أطول
                     // من ٦ ثوانٍ؛ قتلُه مبكراً كان يمنع الصوت أبداً.
                     // مهلة بدء ٢٠ ثانية، وبعد أول تشغيل ٨ ثوانٍ.
-                    let limit: Double = self.hasPlayedOnce ? 8 : 20
+                    let limit: Double = self.hasPlayedOnce ? 15 : 20
                     let started = self.playStartedAt ?? since
                     if Date().timeIntervalSince(since) > limit,
                        Date().timeIntervalSince(started) > limit,
@@ -635,12 +637,12 @@ final class CommentatorController: NSObject, VLCMediaPlayerDelegate {
         // تدوير حقيقي عند تكرار الفشل، لا نفس الطريقة باسم جديد:
         // ١ بدء سريع، ٢ تبديل https/http، ٣ كاش أوسع مع إعادة
         // اتصال، ٤ demux MPEG-TS صريح كملاذ أخير.
-        let cacheMs = isExternalSource ? (playStrategy >= 2 ? 6000 : 1500) : 10000
+        let cacheMs = isExternalSource ? (playStrategy >= 2 ? 8000 : 4000) : 10000
         media.addOption(":network-caching=\(cacheMs)")
         media.addOption(":live-caching=\(cacheMs)")
-        if !isExternalSource || playStrategy >= 2 {
-            media.addOption(":http-reconnect=1")
-        }
+        // إعادة اتصال HTTP داخل الجلسة نفسها: انقطاع لحظي في
+        // الشبكة لا يقتل الصوت ولا يفتح جلسة توكن ثانية متوازية.
+        media.addOption(":http-reconnect=1")
         if isExternalSource, playStrategy >= 3 {
             media.addOption(":demux=ts")
         }
@@ -897,7 +899,6 @@ struct CommentatorOverlay: View {
     var pictureKey: String = ""
     @Environment(\.modelContext) private var modelContext
     @Environment(PlayerVolumeStore.self) private var playerVolume: PlayerVolumeStore?
-    @Query private var playlists: [Playlist]
 
     @State private var controller = CommentatorController()
     @State private var showPanel = false
@@ -926,14 +927,16 @@ struct CommentatorOverlay: View {
     @State private var picturePauseMessage: String?
     @State private var showSearchField = false
     @State private var searchTotal = 0
-    @State private var searchLimit = 100
+    @State private var searchLimit = 30
     @State private var showBrowse = false
     @State private var browseCategories: [Category] = []
     @State private var selectedCategory: Category?
     @State private var categoryChannels: [LiveStream] = []
     @State private var categoryTotal = 0
-    @State private var categoryLimit = 100
+    @State private var categoryLimit = 30
     @State private var showSourceForm = false
+    @State private var categoryWindow = 40
+    @State private var externalWindow = 15
     @State private var confirmDeleteAllExternal = false
     private enum PanelFocus: Hashable { case close, firstSync, firstQuick, firstRecent, firstChannel }
     @FocusState private var panelFocus: PanelFocus?
@@ -962,7 +965,12 @@ struct CommentatorOverlay: View {
 
     /// اسم نظيف للعرض فقط: يحذف بادئات المزوّد مثل ### وF: وTR|
     /// دون لمس الاسم الأصلي في قاعدة البيانات أو البحث أو الذاكرة.
+    private static var cleanNameCache: [String: String] = [:]
+
     private func cleanDisplayName(_ raw: String) -> String {
+        // تعبيرات نمطية لكل صف في كل رسم كانت تثقل النزول؛
+        // النتيجة ثابتة للاسم نفسه فتُحفظ.
+        if let cached = Self.cleanNameCache[raw] { return cached }
         var name = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         name = name.replacingOccurrences(of: "#", with: " ")
         // بادئات قصيرة متكررة مثل F: أو TR| أو AR -
@@ -973,7 +981,10 @@ struct CommentatorOverlay: View {
         }
         name = name.replacingOccurrences(of: #"\s{2,}"#, with: " ", options: .regularExpression)
         name = name.trimmingCharacters(in: CharacterSet(charactersIn: " |-_•"))
-        return name.isEmpty ? raw : name
+        let cleaned = name.isEmpty ? raw : name
+        if Self.cleanNameCache.count > 2000 { Self.cleanNameCache.removeAll() }
+        Self.cleanNameCache[raw] = cleaned
+        return cleaned
     }
 
     /// عنوان قسم بهوية JULL: أيقونة في بلاطة هادئة وعنوان وشرح قصير.
@@ -1170,10 +1181,16 @@ struct CommentatorOverlay: View {
             chrome.panelOpen = open
         }
         .onChange(of: chrome.openPanelToken) { _, _ in
-            loadResults()
-            loadQuickChannels()
             controller.armVideoForStudio()
             showPanel = true
+            // فتح العمود أولاً ثم الجلب: مسح مكتبة ضخمة قبل العرض
+            // كان يعلّق الفتح والنزول معاً.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard showPanel else { return }
+                loadResults()
+                loadQuickChannels()
+            }
         }
         .onChange(of: controller.channelName) { _, name in
             if name != nil, showPanel {
@@ -1667,7 +1684,7 @@ struct CommentatorOverlay: View {
                         .focused($panelFocus, equals: index == 0 ? .firstChannel : nil)
                         .onAppear {
                             if index == results.count - 1, results.count < searchTotal {
-                                searchLimit += 100
+                                searchLimit += 30
                                 loadResults()
                             }
                         }
@@ -1675,7 +1692,7 @@ struct CommentatorOverlay: View {
                 }
                 if results.count < searchTotal {
                     Button("عرض المزيد من النتائج (\(searchTotal - results.count) متبقية)") {
-                        searchLimit += 100
+                        searchLimit += 30
                         loadResults()
                     }
                     .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
@@ -1719,7 +1736,7 @@ struct CommentatorOverlay: View {
                             .onAppear {
                                 if index == categoryChannels.count - 1,
                                    categoryChannels.count < categoryTotal {
-                                    categoryLimit += 100
+                                    categoryLimit += 30
                                     loadCategoryChannels()
                                 }
                             }
@@ -1727,20 +1744,20 @@ struct CommentatorOverlay: View {
                     }
                     if categoryChannels.count < categoryTotal {
                         Button("عرض المزيد (\(categoryTotal - categoryChannels.count) متبقية)") {
-                            categoryLimit += 100
+                            categoryLimit += 30
                             loadCategoryChannels()
                         }
                         .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
                         .buttonStyle(CommentatorFocusButtonStyle())
                     }
                 } else {
-                    Text("\(browseCategories.count) مجلداً")
+                    Text("عرض \(min(categoryWindow, browseCategories.count)) من \(browseCategories.count) مجلداً")
                         .font(.callout).foregroundStyle(.secondary).lineLimit(1)
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(browseCategories) { category in
+                        ForEach(Array(browseCategories.prefix(categoryWindow))) { category in
                             Button {
                                 selectedCategory = category
-                                categoryLimit = 100
+                                categoryLimit = 30
                                 loadCategoryChannels()
                             } label: {
                                 HStack(spacing: 16) {
@@ -1752,6 +1769,13 @@ struct CommentatorOverlay: View {
                             }
                             .buttonStyle(CommentatorFocusButtonStyle())
                         }
+                    }
+                    if browseCategories.count > categoryWindow {
+                        Button("عرض المزيد من المجلدات (\(browseCategories.count - categoryWindow) متبقية)") {
+                            categoryWindow += 40
+                        }
+                        .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
                     }
                 }
             }
@@ -1839,7 +1863,7 @@ struct CommentatorOverlay: View {
                     Text("ستُحذف كل المصادر الخارجية المحفوظة دفعة واحدة، ويتوقف أي معلّق خارجي يعمل الآن. لا يمكن التراجع.")
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(externalSources) { source in
+                    ForEach(Array(externalSources.prefix(externalWindow))) { source in
                         VStack(alignment: .leading, spacing: 8) {
                             Button {
                                 pickExternal(source)
@@ -1900,6 +1924,13 @@ struct CommentatorOverlay: View {
                             }
                             }
                         }
+                    }
+                    if externalSources.count > externalWindow {
+                        Button("عرض المزيد من المصادر (\(externalSources.count - externalWindow) متبقية)") {
+                            externalWindow += 15
+                        }
+                        .font(.headline).padding(.horizontal, 18).padding(.vertical, 12)
+                        .buttonStyle(CommentatorFocusButtonStyle())
                     }
                 }
             }
@@ -2095,13 +2126,14 @@ struct CommentatorOverlay: View {
     private func loadQuickChannels() {
         guard !quickLoaded else { return }
         quickLoaded = true
-        let keywords = ["beIN", "BEIN", "SSC", "الكأس", "ثمانية", "Thmanyah", "أبوظبي", "دبي الرياضية"]
+        let keywords = ["beIN", "SSC", "الكأس", "ثمانية"]
         var found: [LiveStream] = []
         var seen = Set<String>()
         for keyword in keywords {
+            // بلا فرز قاعدة: الفرز على ٥٧ ألف قناة لكل كلمة كان
+            // مسحاً كاملاً؛ الحد يوقف الجلب مبكراً والترتيب في الذاكرة.
             var descriptor = FetchDescriptor<LiveStream>(
-                predicate: #Predicate<LiveStream> { $0.name.contains(keyword) && !$0.isHidden },
-                sortBy: [SortDescriptor(\.name)]
+                predicate: #Predicate<LiveStream> { $0.name.contains(keyword) && !$0.isHidden }
             )
             descriptor.fetchLimit = 10
             for stream in (try? modelContext.fetch(descriptor)) ?? [] {
@@ -2175,7 +2207,7 @@ struct CommentatorOverlay: View {
     /// المطبّع عربياً، بلا فرز قاعدة بيانات يهزم الحد، والفرز
     /// الخفيف في الذاكرة على ٦٠ نتيجة فقط.
     private func scheduleSearch() {
-        searchLimit = 100
+        searchLimit = 30
         searchTask?.cancel()
         searchTask = Task {
             try? await Task.sleep(for: .milliseconds(250))
@@ -2209,6 +2241,7 @@ struct CommentatorOverlay: View {
     }
 
     private func pick(_ stream: LiveStream) {
+        let playlists = (try? modelContext.fetch(FetchDescriptor<Playlist>())) ?? []
         guard let media = PlayableMedia.from(stream: stream, ownedByOneOf: playlists) else { return }
         if levelBeforeCommentator == nil {
             levelBeforeCommentator = playerVolume?.level
