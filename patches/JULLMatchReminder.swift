@@ -5,9 +5,19 @@
 //  Match reminders (Arth-inspired): a local notification 15 minutes
 //  before kickoff, scheduled from the game detail sheet. No server.
 //
+//  Permission note: iOS only shows a Notifications row in Settings
+//  after the app has requested authorization once. The request used
+//  to happen only on tapping this button on iPhone, so a user who
+//  tapped it on Apple TV first found no row to enable. Now opening
+//  a match on iPhone requests authorization when undecided, and a
+//  denial offers a direct jump to Settings.
+//
 
 import SwiftUI
 import UserNotifications
+#if os(iOS)
+    import UIKit
+#endif
 
 struct JULLMatchReminderButton: View {
     let fixture: SportsFixture
@@ -35,17 +45,39 @@ struct JULLMatchReminderButton: View {
             }
             .task { await refresh() }
             .alert("التنبيهات غير مفعّلة", isPresented: $denied) {
+                #if os(iOS)
+                    Button("فتح الإعدادات") {
+                        if let url = URL(string: UIApplication.openSettingsURLString) {
+                            UIApplication.shared.open(url)
+                        }
+                    }
+                #endif
                 Button("حسناً", role: .cancel) {}
             } message: {
-                Text(
-                    "فعّل تنبيهات JULL من إعدادات الجهاز ليصلك تذكير المباراة. على Apple TV اضبط التذكير من تطبيق الآيفون."
-                )
+                #if os(tvOS)
+                    Text(
+                        "التذكير يُضبط من الآيفون: افتح JULL على آيفونك، ادخل المباراة واضغط «ذكّرني قبل المباراة» ووافق على التنبيهات."
+                    )
+                #else
+                    Text(
+                        "فعّل تنبيهات JULL من الإعدادات ليصلك تذكير المباراة قبلها بـ١٥ دقيقة."
+                    )
+                #endif
             }
         }
     }
 
     private func refresh() async {
-        let pending = await UNUserNotificationCenter.current().pendingNotificationRequests()
+        let center = UNUserNotificationCenter.current()
+        #if os(iOS)
+            // Ask once, in context, so the Settings row exists and the
+            // reminder can actually be scheduled from this device.
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            }
+        #endif
+        let pending = await center.pendingNotificationRequests()
         scheduled = pending.contains { $0.identifier == identifier }
     }
 
@@ -61,7 +93,16 @@ struct JULLMatchReminderButton: View {
             scheduled = false
             return
         }
-        let granted = (try? await center.requestAuthorization(options: [.alert, .sound])) ?? false
+        let settings = await center.notificationSettings()
+        let granted: Bool
+        switch settings.authorizationStatus {
+        case .authorized, .provisional, .ephemeral:
+            granted = true
+        case .notDetermined:
+            granted = (try? await center.requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+        default:
+            granted = false
+        }
         guard granted else {
             denied = true
             return
