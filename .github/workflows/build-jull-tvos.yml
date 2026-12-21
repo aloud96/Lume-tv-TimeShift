@@ -3811,7 +3811,28 @@ jobs:
             if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k (length ${#v})"; fi
           done
 
-      # إصلاح خطأ type-check في AetherEngine 7.81.0 (PerFrameBenchmark:383)
+      # ترقية AetherEngine 7.81.0 ← 7.84.0 (بموافقة عبدالرحمن 2026-12-21،
+      # بعد تأكيده مزامنة البناء 140). التثبيت exact داخل ZIP المشروع،
+      # فتُعدَّل هنا قبل Resolve. DTS bitstream التجريبي يبقى مطفأً:
+      # لا نضبط audioBitstreamPassthrough أصلاً (افتراضيه false في 7.84).
+      - name: Upgrade AetherEngine pin to 7.84.0
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_AETHER784'
+          import pathlib, sys
+          p = pathlib.Path("LumeAetherBridge/Package.swift")
+          s = p.read_text()
+          old = '.package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.81.0")'
+          new = '.package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.84.0")'
+          if s.count(old) != 1:
+              print(f"ANCHOR FAIL AetherEngine pin count={s.count(old)}")
+              sys.exit(1)
+          p.write_text(s.replace(old, new))
+          print("AetherEngine pin upgraded to 7.84.0")
+          PYEOF_AETHER784
+          grep -n 'AetherEngine", exact:' LumeAetherBridge/Package.swift
+
+      # إصلاح خطأ type-check في AetherEngine 7.84.0 (PerFrameBenchmark) — النمطان ما زالا موجودين مرة واحدة لكل منهما في 7.84.0
       - name: Resolve packages and patch AetherEngine
         working-directory: lume
         run: |
