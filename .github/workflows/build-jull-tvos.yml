@@ -4266,6 +4266,950 @@ jobs:
           print("JULL live audio switch in place + verified applied")
           PYEOF_AUDIOSWITCH
 
+
+      # عبدالرحمن: «هاذي في UHF ابيها في تطبيق JULL» — أقسام مثبّتة
+      # أعلى فئات البث: شاهدتها مؤخراً، أُضيفت مؤخراً، المفضلة.
+      # الفحص أولاً: المفضلة وشاهدتها مؤخراً موجودتان أصلاً مثبّتتين
+      # بأيقونات وترجمة عربية وفحص LIMIT 1، والدليل فيه الخط الزمني
+      # ومؤشر الآن ولون البرنامج الحي وشعارات القنوات. الفجوة الحقيقية
+      # «أُضيفت مؤخراً» وترتيب UHF والفاصل قبل فئات المزود.
+      # LiveStream.added تاريخ إضافة المزود المطبّع (Xtream) ويُفرز
+      # معجمياً أصلاً في مواضع أخرى؛ القسم أحدث 100 قناة، وفهرس
+      # (isHidden, added) حتى لا تُمسح 57 ألف قناة. القسم لا يظهر إلا
+      # إن وجد فحصه قناة ظاهرة، فاشتراك M3U بلا تواريخ إضافة لا يراه.
+      - name: JULL live pinned recently added section
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_PINNED'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          sec = "Lume/Views/LiveTV/LiveTVSection.swift"
+          # 1) القسم الجديد في كل مفاتيح LiveTVSection
+          patch(sec,
+                "    case favorites\n"
+                "    case recentlyWatched\n"
+                "    case category(Category)\n",
+                "    case favorites\n"
+                "    case recentlyWatched\n"
+                "    case recentlyAdded\n"
+                "    case category(Category)\n")
+          patch(sec,
+                '        case .recentlyWatched: "lume.liveSection.recentlyWatched"\n',
+                '        case .recentlyWatched: "lume.liveSection.recentlyWatched"\n'
+                '        case .recentlyAdded: "lume.liveSection.recentlyAdded"\n')
+          patch(sec,
+                "        case .recentlyWatched: .recentlyWatched\n",
+                "        case .recentlyWatched: .recentlyWatched\n"
+                "        case .recentlyAdded: .recentlyAdded\n")
+          patch(sec,
+                '        case .recentlyWatched: "clock.arrow.circlepath"\n',
+                '        case .recentlyWatched: "clock.arrow.circlepath"\n'
+                '        case .recentlyAdded: "bolt.fill"\n')
+          patch(sec,
+                '        case .recentlyWatched: Text("Recently Watched")\n',
+                '        case .recentlyWatched: Text("Recently Watched")\n'
+                '        case .recentlyAdded: Text("Recently Added")\n')
+          patch(sec,
+                '        case .recentlyWatched: String(localized: "Recently Watched")\n',
+                '        case .recentlyWatched: String(localized: "Recently Watched")\n'
+                '        case .recentlyAdded: String(localized: "Recently Added")\n')
+          patch(sec,
+                "        case .favorites, .recentlyWatched: true\n",
+                "        case .favorites, .recentlyWatched, .recentlyAdded: true\n")
+          # 2) النطاق واستعلامه: أحدث 100 بتاريخ إضافة المزود
+          patch(sec,
+                "    /// Recently watched channels in the active playlist, newest first.\n"
+                "    case recentlyWatched\n",
+                "    /// Recently watched channels in the active playlist, newest first.\n"
+                "    case recentlyWatched\n"
+                "    /// Channels the provider added most recently, newest first.\n"
+                "    case recentlyAdded\n")
+          patch(sec,
+                "    static let recentLimit = 50\n",
+                "    static let recentLimit = 50\n"
+                "\n"
+                "    /// Cap on the Recently Added collection: the newest hundred\n"
+                "    /// channels by the provider's added date. A section, not an\n"
+                "    /// archive — the categories remain the whole catalog.\n"
+                "    static let addedLimit = 100\n")
+          patch(sec,
+                "            descriptor.fetchLimit = recentLimit\n"
+                "            return descriptor\n"
+                "        }\n"
+                "    }\n",
+                "            descriptor.fetchLimit = recentLimit\n"
+                "            return descriptor\n"
+                "        case .recentlyAdded:\n"
+                "            var descriptor = FetchDescriptor<LiveStream>(\n"
+                "                predicate: #Predicate { $0.added != nil && $0.isHidden == false },\n"
+                "                sortBy: sortDescriptors(for: scope, sort: sort)\n"
+                "            )\n"
+                "            descriptor.fetchLimit = addedLimit\n"
+                "            return descriptor\n"
+                "        }\n"
+                "    }\n")
+          patch(sec,
+                "        case .recentlyWatched:\n"
+                "            [SortDescriptor(\\LiveStream.lastWatchedDate, order: .reverse)]\n"
+                "        }\n",
+                "        case .recentlyWatched:\n"
+                "            [SortDescriptor(\\LiveStream.lastWatchedDate, order: .reverse)]\n"
+                "        case .recentlyAdded:\n"
+                "            // `added` is stored in one normalized format precisely so\n"
+                "            // this lexical order is chronological (CatalogAddedDate).\n"
+                "            [SortDescriptor(\\LiveStream.added, comparator: .lexical, order: .reverse),\n"
+                "             SortDescriptor(\\LiveStream.num)]\n"
+                "        }\n")
+          # 3) فحص وجود LIMIT 1 بنفس شكل فحصي المفضلة والمشاهدة
+          patch(sec,
+                "    /// Wraps an existence predicate as a `LIMIT 1` fetch.",
+                "    /// The same probe for Recently Added: offered only when the\n"
+                "    /// provider actually stamps added dates (Xtream does; a plain\n"
+                "    /// M3U carries none, so the section simply never appears).\n"
+                "    static func recentlyAddedProbe(\n"
+                "        catalogScope: CatalogScope,\n"
+                "        restriction: ContentRestriction\n"
+                "    ) -> FetchDescriptor<LiveStream> {\n"
+                "        let excluded = excludedCategoryIDs(restriction)\n"
+                "        let filtersCategories = !excluded.isEmpty\n"
+                "        if let prefix = catalogScope.singlePrefix(for: .liveTV) {\n"
+                "            return probe(\n"
+                "                predicate: #Predicate { stream in\n"
+                "                    stream.added != nil && stream.isHidden == false && stream.id.starts(with: prefix)\n"
+                "                        && (!filtersCategories || stream.categoryId == nil || !excluded.contains(stream.categoryId))\n"
+                "                }\n"
+                "            )\n"
+                "        }\n"
+                "        let scoped = catalogScope.liveStreamPredicate()\n"
+                "        return probe(\n"
+                "            predicate: #Predicate { stream in\n"
+                "                stream.added != nil && stream.isHidden == false && scoped.evaluate(stream)\n"
+                "                    && (!filtersCategories || stream.categoryId == nil || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        )\n"
+                "    }\n"
+                "\n"
+                "    /// Wraps an existence predicate as a `LIMIT 1` fetch.")
+          patch(sec,
+                "        case .favorites, .recentlyWatched:\n"
+                "            let matcher = CatalogScope.Matcher(catalogScope)\n",
+                "        case .favorites, .recentlyWatched, .recentlyAdded:\n"
+                "            let matcher = CatalogScope.Matcher(catalogScope)\n")
+          # 4) ترتيب UHF: شاهدتها، أُضيفت، المفضلة
+          patch(sec,
+                "    @Query private var recentProbe: [LiveStream]\n",
+                "    @Query private var recentProbe: [LiveStream]\n"
+                "    @Query private var addedProbe: [LiveStream]\n")
+          patch(sec,
+                "        _recentProbe = Query(\n"
+                "            LiveChannelQuery.recentlyWatchedProbe(catalogScope: catalogScope, restriction: restriction)\n"
+                "        )\n",
+                "        _recentProbe = Query(\n"
+                "            LiveChannelQuery.recentlyWatchedProbe(catalogScope: catalogScope, restriction: restriction)\n"
+                "        )\n"
+                "        _addedProbe = Query(\n"
+                "            LiveChannelQuery.recentlyAddedProbe(catalogScope: catalogScope, restriction: restriction)\n"
+                "        )\n")
+          patch(sec,
+                "        if showsFavorites, !favoriteProbe.isEmpty { pinned.append(.favorites) }\n"
+                "        if showsRecentlyWatched, !recentProbe.isEmpty { pinned.append(.recentlyWatched) }\n",
+                "        if showsRecentlyWatched, !recentProbe.isEmpty { pinned.append(.recentlyWatched) }\n"
+                "        if !addedProbe.isEmpty { pinned.append(.recentlyAdded) }\n"
+                "        if showsFavorites, !favoriteProbe.isEmpty { pinned.append(.favorites) }\n")
+
+          # 5) التنقل داخل المشغّل يبقى داخل قائمة القسم نفسه
+          nav = "Lume/Services/Player/LiveChannelNavigator.swift"
+          patch(nav,
+                "        case .favorites, .recentlyWatched:\n"
+                "            surfScope?.catalogScope(owner: owner) ?? .isolated(owner)\n",
+                "        case .favorites, .recentlyWatched, .recentlyAdded:\n"
+                "            surfScope?.catalogScope(owner: owner) ?? .isolated(owner)\n")
+          patch(nav,
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    /// Several playlists: the same predicates with the playlist scope as the\n",
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        case .recentlyAdded:\n"
+                "            // Same capped-before-filtering composition as Recently\n"
+                "            // Watched; rings walk the materialized page, not this.\n"
+                "            return #Predicate { stream in\n"
+                "                stream.added != nil\n"
+                "                    && stream.isHidden == false\n"
+                "                    && stream.id.starts(with: prefix)\n"
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    /// Several playlists: the same predicates with the playlist scope as the\n")
+          patch(nav,
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    /// A channel list a position can be read out of.\n",
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        case .recentlyAdded:\n"
+                "            return #Predicate { stream in\n"
+                "                stream.added != nil\n"
+                "                    && stream.isHidden == false\n"
+                "                    && scoped.evaluate(stream)\n"
+                "                    && (!filters || !excluded.contains(stream.categoryId))\n"
+                "            }\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    /// A channel list a position can be read out of.\n")
+          patch(nav,
+                "        if scope == .recentlyWatched {\n"
+                "            guard let recents = recentsRing(\n"
+                "                sort: sort, catalogScope: catalogScope, restriction: restriction, in: context\n"
+                "            ) else { return nil }\n",
+                "        if scope == .recentlyWatched || scope == .recentlyAdded {\n"
+                "            guard let recents = recentsRing(\n"
+                "                scope: scope, sort: sort, catalogScope: catalogScope,\n"
+                "                restriction: restriction, in: context\n"
+                "            ) else { return nil }\n")
+          patch(nav,
+                "    private static func recentsRing(\n"
+                "        sort: ContentSortOption,\n",
+                "    private static func recentsRing(\n"
+                "        scope: LiveChannelScope,\n"
+                "        sort: ContentSortOption,\n")
+          patch(nav,
+                "        let descriptor = LiveChannelQuery.descriptor(for: .recentlyWatched, sort: sort)\n",
+                "        let descriptor = LiveChannelQuery.descriptor(for: scope, sort: sort)\n")
+          patch(nav,
+                "            page, scope: .recentlyWatched, catalogScope: catalogScope, restriction: restriction\n",
+                "            page, scope: scope, catalogScope: catalogScope, restriction: restriction\n")
+
+          # 6) اختيار أول قسم غير فارغ يعرف القسم الجديد
+          patch("Lume/Views/LiveTV/LiveTVView.swift",
+                "        case .favorites, .recentlyWatched:\n"
+                "            // Offered only when their probes found a visible channel.\n",
+                "        case .favorites, .recentlyWatched, .recentlyAdded:\n"
+                "            // Offered only when their probes found a visible channel.\n")
+
+          # 7) فهرس (isHidden, added): بحث لا مسح لعشرات آلاف القنوات
+          patch("Lume/Models/LiveStream.swift",
+                "        [\\.isHidden, \\.lastWatchedDate],\n"
+                "        [\\.normalizedName]\n"
+                "    )\n",
+                "        [\\.isHidden, \\.lastWatchedDate],\n"
+                "        [\\.isHidden, \\.added],\n"
+                "        [\\.normalizedName]\n"
+                "    )\n")
+
+          # 8) فاصل هادئ بين الأقسام المثبّتة وفئات المزود في عمود التلفاز
+          rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
+          patch(rail,
+                "        var iconAccessibilityLabel: Text?\n",
+                "        var iconAccessibilityLabel: Text?\n"
+                "        /// Draws a quiet divider above the row — the pinned live\n"
+                "        /// sections end and the provider categories begin.\n"
+                "        var dividerBefore = false\n")
+          patch(rail,
+                "            ForEach(items) { item in\n"
+                "                if let header = item.header {\n"
+                "                    TVRailGroupHeader(title: header)\n"
+                "                }\n"
+                "                railButton(item)\n"
+                "            }\n",
+                "            ForEach(items) { item in\n"
+                "                if item.dividerBefore {\n"
+                "                    Divider()\n"
+                "                        .padding(.horizontal, rowInset)\n"
+                "                        .padding(.vertical, 10)\n"
+                "                }\n"
+                "                if let header = item.header {\n"
+                "                    TVRailGroupHeader(title: header)\n"
+                "                }\n"
+                "                railButton(item)\n"
+                "            }\n")
+          patch("Lume/Views/LiveTV/TVCategoryRail.swift",
+                "            for group in groups {\n"
+                "                let categories = group.sections.drop(while: \\.isVirtual)\n"
+                "                items += categories.enumerated().map { index, section in\n"
+                "                    categoryItem(section, header: index == 0 ? group.title : nil)\n"
+                "                }\n"
+                "            }\n",
+                "            var dividerPending = !items.isEmpty\n"
+                "            for group in groups {\n"
+                "                let categories = group.sections.drop(while: \\.isVirtual)\n"
+                "                for (index, section) in categories.enumerated() {\n"
+                "                    var item = categoryItem(section, header: index == 0 ? group.title : nil)\n"
+                "                    item.dividerBefore = dividerPending\n"
+                "                    dividerPending = false\n"
+                "                    items.append(item)\n"
+                "                }\n"
+                "            }\n")
+          print("JULL live pinned recently added section applied")
+          PYEOF_PINNED
+
+
+      # عبدالرحمن بصورة UHF ثانية: «انظر» ثم «ابغاها نفس هاذي» —
+      # دليل EPG ملء الشاشة بكتل برامج ملوّنة متنوعة وبلاطات شعارات
+      # ملوّنة واسم قناة ووقت بدء داخل الكتلة. الفحص أولاً: المسطرة
+      # نصف ساعة وحبة وخط الآن وعمود القنوات الثابت والعرض المتناسب
+      # مع المدة ولون حي أزرق وشريط تقدم وخط أحمر موجودة أصلاً؛
+      # الكتل غير الحية رمادية شفافة والعنوان والمدى فقط. الفجوة:
+      # ألوان هادئة متنوعة ثابتة لكل قناة/برنامج (بصمة FNV على
+      # اسم القناة ومعرّف البرنامج، بلا كاش ولا حساب ثقيل، والصفوف
+      # محققة في نافذة العرض أصلاً)، اسم القناة ووقت البدء أعلى
+      # الكتلة متى اتسعت، بلاطة شعار وخلية قناة ملوّنة بلون القناة،
+      # والحي أفتح بحد أبيض وشريط تقدم فيبقى أوضح. الفجوات بلا EPG
+      # تبقى رمادية صادقة. لا تغيير مشغّل/معلّق ولا تركيز ولا ضغط.
+      - name: JULL coloured EPG guide blocks
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_GUIDE'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          comp = "Lume/Views/LiveTV/EPG/EPGComponents.swift"
+          # 1) لوحة ألوان هادئة وبصمة ثابتة
+          patch(comp,
+                "    static let onAccent = Color(.sRGB, red: 6 / 255, green: 18 / 255, blue: 31 / 255)\n",
+                "    static let onAccent = Color(.sRGB, red: 6 / 255, green: 18 / 255, blue: 31 / 255)\n"
+                "\n"
+                "    /// Calm varied hues for programme blocks and channel tiles.\n"
+                "    /// Dark enough that white text reads from across the room;\n"
+                "    /// the live block lifts saturation and brightness so what\n"
+                "    /// is on now still stands out of the colours around it.\n"
+                "    private static let blockHues: [Double] = [0.58, 0.68, 0.78, 0.92, 0.02, 0.08, 0.36, 0.47]\n"
+                "\n"
+                "    /// FNV-1a over the seed: the same channel/programme always\n"
+                "    /// lands on the same hue, across launches and syncs, with\n"
+                "    /// no cache to keep — rows realize inside the guide's\n"
+                "    /// window, so this runs for visible blocks only.\n"
+                "    private static func stableIndex(_ seed: String) -> Int {\n"
+                "        var hash: UInt64 = 1469598103934665603\n"
+                "        for byte in seed.utf8 {\n"
+                "            hash ^= UInt64(byte)\n"
+                "            hash &*= 1099511628211\n"
+                "        }\n"
+                "        return Int(hash % UInt64(blockHues.count))\n"
+                "    }\n"
+                "\n"
+                "    /// A programme block's fill: varied per channel+programme,\n"
+                "    /// brighter while it is the one on air.\n"
+                "    static func blockColor(channel: String, cellID: String, live: Bool) -> Color {\n"
+                "        let hue = blockHues[stableIndex(channel + \"|\" + cellID)]\n"
+                "        return Color(hue: hue, saturation: live ? 0.62 : 0.52, brightness: live ? 0.58 : 0.42)\n"
+                "    }\n"
+                "\n"
+                "    /// A channel's own colour for its logo tile and cell tint:\n"
+                "    /// stable per channel name, so the column reads as a set of\n"
+                "    /// coloured tiles like the guide the viewer pointed at.\n"
+                "    static func channelColor(name: String) -> Color {\n"
+                "        Color(hue: blockHues[stableIndex(name)], saturation: 0.52, brightness: 0.40)\n"
+                "    }\n")
+          # 2) اسم القناة يصل الكتلة
+          patch(comp,
+                "    var isFocused = false\n"
+                "    var canReplay = false\n",
+                "    var isFocused = false\n"
+                "    var canReplay = false\n"
+                "    /// Shown with the start time at the top of a wide block.\n"
+                "    var channelName = \"\"\n")
+          # 3) تسميات الكتلة: اسم قناة ووقت بدء أعلى، عنوان بارز
+          patch(comp,
+                "    private var labels: some View {\n"
+                "        VStack(alignment: .leading, spacing: 2) {\n"
+                "            title\n"
+                "                .font(isCard ? metrics.cardTitleFont : metrics.blockTitleFont)\n"
+                "                .foregroundStyle(isCard ? EPGColors.cardText : .primary)\n"
+                "                .lineLimit(1)\n"
+                "\n"
+                "            if showsTime {\n"
+                "                HStack(spacing: 6) {\n"
+                "                    if canReplay {\n"
+                "                        Image(systemName: \"clock.arrow.circlepath\")\n"
+                "                    }\n"
+                "                    timeRange\n"
+                "                }\n"
+                "                .font(metrics.blockTimeFont)\n"
+                "                .foregroundStyle(isCard ? EPGColors.cardTextSecondary : .primary.opacity(0.6))\n"
+                "                .lineLimit(1)\n"
+                "            }\n"
+                "        }\n",
+                "    /// White on the coloured fill, card ink on the focus card,\n"
+                "    /// primary on a grey no-EPG gap.\n"
+                "    private var primaryText: Color {\n"
+                "        if isCard { return EPGColors.cardText }\n"
+                "        return cell.isGap ? .primary : .white\n"
+                "    }\n"
+                "\n"
+                "    private var secondaryText: Color {\n"
+                "        if isCard { return EPGColors.cardTextSecondary }\n"
+                "        return cell.isGap ? .primary.opacity(0.6) : .white.opacity(0.78)\n"
+                "    }\n"
+                "\n"
+                "    private var labels: some View {\n"
+                "        VStack(alignment: .leading, spacing: 2) {\n"
+                "            if showsChannelLine || showsStartLine {\n"
+                "                HStack(spacing: 6) {\n"
+                "                    if canReplay {\n"
+                "                        Image(systemName: \"clock.arrow.circlepath\")\n"
+                "                    }\n"
+                "                    if showsChannelLine {\n"
+                "                        Text(verbatim: channelName)\n"
+                "                            .fontWeight(.semibold)\n"
+                "                            .lineLimit(1)\n"
+                "                    }\n"
+                "                    if cell.width >= 360 {\n"
+                "                        timeRange\n"
+                "                    } else {\n"
+                "                        Text(cell.start, format: .dateTime.hour().minute())\n"
+                "                    }\n"
+                "                }\n"
+                "                .font(metrics.blockTimeFont)\n"
+                "                .foregroundStyle(secondaryText)\n"
+                "                .lineLimit(1)\n"
+                "            }\n"
+                "\n"
+                "            title\n"
+                "                .font(isCard ? metrics.cardTitleFont : metrics.blockTitleFont)\n"
+                "                .foregroundStyle(primaryText)\n"
+                "                .lineLimit(1)\n"
+                "        }\n")
+          patch(comp,
+                "    private var showsTime: Bool {\n"
+                "        !cell.isGap && cell.width > metrics.channelColumnWidth * 0.55\n"
+                "    }\n",
+                "    /// Channel name + start time only where the block is wide\n"
+                "    /// enough to read them without crowding the title; a\n"
+                "    /// narrower block keeps the start time, a sliver the title.\n"
+                "    private var showsChannelLine: Bool {\n"
+                "        !cell.isGap && !channelName.isEmpty && cell.width >= 210\n"
+                "    }\n"
+                "\n"
+                "    private var showsStartLine: Bool {\n"
+                "        !cell.isGap && cell.width >= 120\n"
+                "    }\n")
+          # 4) تعبئة ملوّنة وحدّ وشريط تقدم أبيض على الحي
+          patch(comp,
+                "        if isFocused {\n"
+                "            return .primary.opacity(0.28)\n"
+                "        }\n"
+                "        return isLive ? EPGColors.live.opacity(0.32) : .primary.opacity(0.05)\n",
+                "        if isFocused {\n"
+                "            return .primary.opacity(0.28)\n"
+                "        }\n"
+                "        if cell.isGap {\n"
+                "            return .primary.opacity(0.05)\n"
+                "        }\n"
+                "        return EPGColors.blockColor(channel: channelName, cellID: cell.id, live: isLive)\n")
+          patch(comp,
+                "        isCard ? EPGColors.cardBorder : (isLive ? EPGColors.live.opacity(0.9) : .primary.opacity(0.1))\n",
+                "        if isCard { return EPGColors.cardBorder }\n"
+                "        if cell.isGap { return .primary.opacity(0.1) }\n"
+                "        return isLive ? .white.opacity(0.55) : .white.opacity(0.14)\n")
+          patch(comp,
+                "            track: EPGColors.cardText.opacity(0.14),\n"
+                "            fill: EPGColors.cardText,\n",
+                "            track: isCard ? EPGColors.cardText.opacity(0.14) : .white.opacity(0.28),\n"
+                "            fill: isCard ? EPGColors.cardText : .white,\n")
+          # 5) زر البرنامج يمرر اسم القناة
+          patch(comp,
+                "        var canReplay = false\n"
+                "\n"
+                "        func makeBody(configuration: Configuration) -> some View {\n"
+                "            StyleBody(cell: cell, metrics: metrics, now: now, canReplay: canReplay, isPressed: configuration.isPressed)\n",
+                "        var canReplay = false\n"
+                "        var channelName = \"\"\n"
+                "\n"
+                "        func makeBody(configuration: Configuration) -> some View {\n"
+                "            StyleBody(cell: cell, metrics: metrics, now: now, canReplay: canReplay, channelName: channelName, isPressed: configuration.isPressed)\n")
+          patch(comp,
+                "            let canReplay: Bool\n"
+                "            let isPressed: Bool\n",
+                "            let canReplay: Bool\n"
+                "            let channelName: String\n"
+                "            let isPressed: Bool\n")
+          patch(comp,
+                "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, isFocused: highlighted, canReplay: canReplay)\n",
+                "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, isFocused: highlighted, canReplay: canReplay, channelName: channelName)\n")
+
+          rows = "Lume/Views/LiveTV/EPG/EPGProgramRows.swift"
+          patch(rows,
+                "                    isFocused: true,\n"
+                "                    canReplay: EPGProgramStrip.canReplay(cell, in: rows[rowIndex], now: now)\n",
+                "                    isFocused: true,\n"
+                "                    canReplay: EPGProgramStrip.canReplay(cell, in: rows[rowIndex], now: now),\n"
+                "                    channelName: rows[rowIndex].name\n")
+          patch(rows,
+                "            EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: Self.canReplay(cell, in: row, now: now))\n",
+                "            EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: Self.canReplay(cell, in: row, now: now), channelName: row.name)\n")
+          patch(rows,
+                "            .buttonStyle(EPGProgramButtonStyle(cell: cell, metrics: metrics, now: now, canReplay: canReplay))\n",
+                "            .buttonStyle(EPGProgramButtonStyle(cell: cell, metrics: metrics, now: now, canReplay: canReplay, channelName: row.name))\n")
+          patch(rows,
+                "                EPGProgramBlock(cell: cell.previewSized, metrics: metrics, now: now, isFocused: true, canReplay: canReplay, sticksToLeadingEdge: false)\n",
+                "                EPGProgramBlock(cell: cell.previewSized, metrics: metrics, now: now, isFocused: true, canReplay: canReplay, channelName: row.name, sticksToLeadingEdge: false)\n")
+
+          companion = "Lume/Views/Player/PlayerCompanionGuideGrid.swift"
+          patch(companion,
+                "                .buttonStyle(EPGProgramButtonStyle(cell: cell, metrics: metrics, now: now, canReplay: canReplay))\n",
+                "                .buttonStyle(EPGProgramButtonStyle(cell: cell, metrics: metrics, now: now, canReplay: canReplay, channelName: row.channel.name))\n")
+          patch(companion,
+                "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: canReplay)\n",
+                "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: canReplay, channelName: row.channel.name)\n")
+
+          # 6) عمود القنوات: بلاطة شعار وخلية بلون القناة الثابت
+          chrome = "Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift"
+          patch(chrome,
+                "        case .hub: EPGColors.cardFill\n"
+                "        case .row: .primary.opacity(0.22)\n"
+                "        case .none: .primary.opacity(0.07)\n",
+                "        case .hub: EPGColors.cardFill\n"
+                "        case .row: EPGColors.channelColor(name: name).opacity(0.30)\n"
+                "        case .none: EPGColors.channelColor(name: name).opacity(0.14)\n")
+          patch(chrome,
+                "        case .hub: EPGColors.cardBorder\n"
+                "        case .row: .primary.opacity(0.55)\n"
+                "        case .none: .primary.opacity(0.12)\n",
+                "        case .hub: EPGColors.cardBorder\n"
+                "        case .row: EPGColors.channelColor(name: name).opacity(0.55)\n"
+                "        case .none: EPGColors.channelColor(name: name).opacity(0.28)\n")
+          patch(chrome,
+                "        return EPGLogoTile(url: logoURL, side: side, cornerRadius: side * 0.26, padding: side * 0.11, glyphSize: side * 0.39)\n",
+                "        return EPGLogoTile(url: logoURL, side: side, cornerRadius: side * 0.26, padding: side * 0.11, glyphSize: side * 0.39, tint: EPGColors.channelColor(name: name))\n")
+          patch(chrome,
+                "    let padding: CGFloat\n"
+                "    let glyphSize: CGFloat\n",
+                "    let padding: CGFloat\n"
+                "    let glyphSize: CGFloat\n"
+                "    /// The channel's stable colour; nil keeps the dark tile.\n"
+                "    var tint: Color? = nil\n")
+          patch(chrome,
+                "        .background(Color(white: 0.16), in: shape)\n",
+                "        .background(tint ?? Color(white: 0.16), in: shape)\n")
+          print("JULL coloured EPG guide blocks applied")
+          PYEOF_GUIDE
+
+
+      # عبدالرحمن: «ابغاها نفس هاذي بنفس الترتيب» — لوحة FAVORITES
+      # LISTS جانبية فوق الدليل: None محددة، Create a new list، ثم
+      # SUGGESTIONS: News وSports وEntertainment وMovies وLifestyle
+      # وKids/Family بأيقونات ودائرة اختيار وصفوف عريضة مستديرة
+      # وتركيز أبيض. المنطق موجود أصلاً (128/138: إنشاء واقتراحات
+      # عربية وإضافة لقائمة أو أكثر وتحرير/إعادة تسمية/حذف/ترتيب)؛
+      # هنا العرض والترتيب فقط بهوية JULL العربية RTL: «لا شيء»
+      # أولاً (يخرج القناة من كل القوائم)، «إنشاء قائمة جديدة»
+      # يفتح حقل الاسم، قوائم المستخدم غير المقترحة، ثم «اقتراحات»
+      # بالستة بترتيبها وأيقوناتها ودائرة تعكس العضوية الفعلية.
+      # اللوحة جانبية فوق الدليل، الخلفية معطّلة فتحبس الريموت ولا
+      # تتغير قناة الخلفية، وMenu يغلقها، وكلها داخل حدود الشاشة.
+      - name: JULL favourites lists side panel UHF order
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_FAV'
+          import pathlib, re, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          fav = "Lume/Views/LiveTV/JULLFavoriteLists.swift"
+          # «لا شيء»: إخراج القناة من كل القوائم دفعة واحدة
+          patch(fav,
+                "    func removeChannel(_ channelID: String, from listID: String) {\n"
+                "        guard let index = lists.firstIndex(where: { $0.id == listID }) else { return }\n"
+                "        lists[index].channelIDs.removeAll { $0 == channelID }\n"
+                "        saveLists()\n"
+                "    }\n",
+                "    func removeChannel(_ channelID: String, from listID: String) {\n"
+                "        guard let index = lists.firstIndex(where: { $0.id == listID }) else { return }\n"
+                "        lists[index].channelIDs.removeAll { $0 == channelID }\n"
+                "        saveLists()\n"
+                "    }\n"
+                "\n"
+                "    /// «لا شيء» في اللوحة: القناة تخرج من كل القوائم دفعة\n"
+                "    /// واحدة، والقوائم نفسها تبقى كما هي.\n"
+                "    func removeChannelFromAllLists(_ channelID: String) {\n"
+                "        for index in lists.indices {\n"
+                "            lists[index].channelIDs.removeAll { $0 == channelID }\n"
+                "        }\n"
+                "        saveLists()\n"
+                "    }\n")
+
+          panel = '''/// عارض لوحة منتقي القوائم الوحيد، يُركّب مرة على جذر التطبيق:
+          /// لوحة جانبية فوق الدليل والخلفية معطّلة فتحبس الريموت ولا
+          /// تتغير قناة الخلفية، وMenu يغلقها ويرجع التركيز لما كان.
+          struct JULLFavoriteListPickerPresenter: ViewModifier {
+              @State private var item: JULLFavoriteListPickerItem?
+
+              func body(content: Content) -> some View {
+                  ZStack {
+                      content
+                          .disabled(item != nil)
+                      if let item {
+                          Color.black.opacity(0.45)
+                              .ignoresSafeArea()
+                              .onTapGesture { self.item = nil }
+                          JULLFavoriteListPickerView(
+                              channelID: item.channelID,
+                              channelName: item.channelName,
+                              onClose: { self.item = nil }
+                          )
+                          .transition(.move(edge: .leading).combined(with: .opacity))
+                      }
+                  }
+                  .animation(.easeOut(duration: 0.22), value: item?.id)
+                  .onReceive(NotificationCenter.default.publisher(for: .jullShowFavoriteListPicker)) { note in
+                      guard let id = note.userInfo?["channelID"] as? String,
+                            let name = note.userInfo?["channelName"] as? String else { return }
+                      item = JULLFavoriteListPickerItem(channelID: id, channelName: name)
+                  }
+              }
+          }
+
+          // MARK: - Picker (add channel to lists)
+
+          /// بترتيب اللوحة التي أشار لها عبدالرحمن: «لا شيء»، «إنشاء
+          /// قائمة جديدة»، قوائم المستخدم، ثم «اقتراحات» بالستة
+          /// بترتيبها. صفوف عريضة مستديرة بأيقونة ودائرة اختيار في
+          /// الطرف تعكس العضوية الفعلية، وتركيز أبيض. العضوية متعددة
+          /// كما كانت: الضغط يبدّل قائمة واحدة ولا يمس البقية.
+          struct JULLFavoriteListPickerView: View {
+              let channelID: String
+              let channelName: String
+              let onClose: () -> Void
+
+              @State private var store = JULLFavoriteListStore.shared
+              @State private var newName = ""
+              @State private var creating = false
+              @State private var showingManager = false
+              @Namespace private var panelFocus
+
+              private static let suggestionIcons = [
+                  "أخبار": "newspaper.fill",
+                  "رياضة": "trophy.fill",
+                  "ترفيه": "popcorn.fill",
+                  "أفلام": "film.fill",
+                  "أسلوب حياة": "leaf.fill",
+                  "أطفال/عائلة": "teddybear.fill",
+              ]
+
+              private var inNoList: Bool {
+                  !store.lists.contains { $0.channelIDs.contains(channelID) }
+              }
+
+              /// قوائم المستخدم التي ليست من الاقتراحات؛ المقترحة تظهر
+              /// في قسمها بترتيبه الثابت ولا تتكرر هنا.
+              private var ownLists: [JULLFavoriteList] {
+                  store.lists.filter { !JULLFavoriteListStore.suggestions.contains($0.name) }
+              }
+
+              var body: some View {
+                  HStack(spacing: 0) {
+                      panel
+                      Spacer(minLength: 0)
+                  }
+                  .padding(.horizontal, 24)
+                  .padding(.vertical, 32)
+                  .environment(\\.layoutDirection, .rightToLeft)
+                  .onExitCommand { onClose() }
+                  .sheet(isPresented: $showingManager) {
+                      JULLFavoriteListsManagerView()
+                  }
+              }
+
+              private var panel: some View {
+                  ScrollView {
+                      VStack(alignment: .leading, spacing: 10) {
+                          header
+                          noneRow
+                          createRow
+                          if creating { createField }
+                          if !ownLists.isEmpty {
+                              sectionHeader("قوائمك")
+                              ForEach(ownLists) { list in
+                                  listRow(list, icon: "list.star")
+                              }
+                          }
+                          sectionHeader("اقتراحات")
+                          ForEach(JULLFavoriteListStore.suggestions, id: \\.self) { name in
+                              suggestionRow(name)
+                          }
+                          Button {
+                              showingManager = true
+                          } label: {
+                              rowLabel(icon: "folder", title: "إدارة القوائم والمجلدات", selected: nil)
+                          }
+                          .buttonStyle(JULLFavoriteRowStyle())
+                      }
+                      .padding(24)
+                  }
+                  .frame(maxWidth: 580, maxHeight: .infinity)
+                  .background(
+                      Color(white: 0.09).opacity(0.96),
+                      in: RoundedRectangle(cornerRadius: 28, style: .continuous)
+                  )
+                  .overlay {
+                      RoundedRectangle(cornerRadius: 28, style: .continuous)
+                          .strokeBorder(.white.opacity(0.14), lineWidth: 1)
+                  }
+                  .focusScope(panelFocus)
+              }
+
+              private var header: some View {
+                  VStack(alignment: .leading, spacing: 4) {
+                      HStack(spacing: 12) {
+                          Text("قوائم المفضلة")
+                              .font(.title2.weight(.bold))
+                          Spacer(minLength: 0)
+                          Button {
+                              onClose()
+                          } label: {
+                              Image(systemName: "xmark.circle.fill")
+                                  .font(.title3)
+                          }
+                          .buttonStyle(.plain)
+                          .accessibilityLabel(Text("إغلاق"))
+                      }
+                      Text(verbatim: channelName)
+                          .opacity(0.65)
+                          .lineLimit(1)
+                  }
+                  .foregroundStyle(.white)
+                  .padding(.bottom, 8)
+              }
+
+              private func sectionHeader(_ title: String) -> some View {
+                  Text(title)
+                      .font(.footnote.weight(.bold))
+                      .foregroundStyle(.white.opacity(0.55))
+                      .padding(.top, 14)
+                      .padding(.bottom, 2)
+              }
+
+              private var noneRow: some View {
+                  Button {
+                      store.removeChannelFromAllLists(channelID)
+                  } label: {
+                      rowLabel(icon: "circle.slash", title: "لا شيء", selected: inNoList)
+                  }
+                  .buttonStyle(JULLFavoriteRowStyle())
+                  .prefersDefaultFocus(in: panelFocus)
+              }
+
+              private var createRow: some View {
+                  Button {
+                      creating.toggle()
+                  } label: {
+                      rowLabel(icon: "plus.circle.fill", title: "إنشاء قائمة جديدة", selected: nil)
+                  }
+                  .buttonStyle(JULLFavoriteRowStyle())
+              }
+
+              private var createField: some View {
+                  HStack(spacing: 12) {
+                      TextField("اسم القائمة", text: $newName)
+                          .textFieldStyle(.plain)
+                          .foregroundStyle(.white)
+                          .padding(.horizontal, 14)
+                          .padding(.vertical, 12)
+                          .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                      Button("إنشاء وإضافة") { createAndAdd() }
+                          .buttonStyle(.borderedProminent)
+                          .disabled(newName.trimmingCharacters(in: .whitespaces).isEmpty)
+                  }
+              }
+
+              private func listRow(_ list: JULLFavoriteList, icon: String) -> some View {
+                  let selected = store.contains(channelID: channelID, in: list.id)
+                  return Button {
+                      store.toggle(channelID: channelID, in: list.id)
+                  } label: {
+                      rowLabel(icon: icon, title: list.name, selected: selected, count: list.channelIDs.count)
+                  }
+                  .buttonStyle(JULLFavoriteRowStyle())
+              }
+
+              /// الاقتراح قبل إنشائه صف كغيره: الضغط ينشئ القائمة
+              /// ويضيف القناة، وبعدها يعكس الصف العضوية ويبدّلها.
+              private func suggestionRow(_ name: String) -> some View {
+                  let existing = store.lists.first { $0.name == name }
+                  let selected = existing.map { store.contains(channelID: channelID, in: $0.id) } ?? false
+                  return Button {
+                      if let existing {
+                          store.toggle(channelID: channelID, in: existing.id)
+                      } else if let list = store.createList(named: name) {
+                          store.toggle(channelID: channelID, in: list.id)
+                      }
+                  } label: {
+                      rowLabel(
+                          icon: Self.suggestionIcons[name] ?? "list.star",
+                          title: name,
+                          selected: selected,
+                          count: existing?.channelIDs.count
+                      )
+                  }
+                  .buttonStyle(JULLFavoriteRowStyle())
+              }
+
+              private func rowLabel(icon: String, title: String, selected: Bool?, count: Int? = nil) -> some View {
+                  HStack(spacing: 14) {
+                      Image(systemName: icon)
+                          .frame(width: 30)
+                      Text(verbatim: title)
+                          .font(.body.weight(.semibold))
+                          .lineLimit(1)
+                      Spacer(minLength: 0)
+                      if let count {
+                          Text("\\(count) قناة")
+                              .font(.footnote)
+                              .opacity(0.6)
+                      }
+                      if let selected {
+                          Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                              .font(.title3)
+                              .opacity(selected ? 1 : 0.45)
+                      }
+                  }
+              }
+
+              private func createAndAdd() {
+                  if let list = store.createList(named: newName),
+                     !store.contains(channelID: channelID, in: list.id) {
+                      store.toggle(channelID: channelID, in: list.id)
+                  }
+                  newName = ""
+                  creating = false
+              }
+          }
+
+          /// صف اللوحة: عريض مستدير، والتركيز أبيض بنص داكن كما في
+          /// بقية JULL على التلفاز.
+          private struct JULLFavoriteRowStyle: ButtonStyle {
+              func makeBody(configuration: Configuration) -> some View {
+                  StyleBody(configuration: configuration)
+              }
+
+              private struct StyleBody: View {
+                  let configuration: ButtonStyleConfiguration
+                  @Environment(\\.isFocused) private var isFocused
+
+                  var body: some View {
+                      let highlighted = isFocused || configuration.isPressed
+                      configuration.label
+                          .foregroundStyle(highlighted ? Color.black : Color.white)
+                          .padding(.horizontal, 18)
+                          .padding(.vertical, 15)
+                          .frame(maxWidth: .infinity, alignment: .leading)
+                          .background(
+                              highlighted ? Color.white : Color.white.opacity(0.07),
+                              in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                          )
+                          .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                          .animation(.easeOut(duration: 0.15), value: highlighted)
+                  }
+              }
+          }
+
+          '''
+
+          p = pathlib.Path(fav); s = p.read_text()
+          pattern = re.compile(
+              r"/// عارض ورقة منتقي القوائم الوحيد.*?(?=// MARK: - Manager)",
+              re.DOTALL,
+          )
+          if len(pattern.findall(s)) != 1:
+              print("ANCHOR FAIL picker panel replacement"); sys.exit(1)
+          p.write_text(pattern.sub(lambda _: panel, s))
+          print("JULL favourites lists side panel applied")
+          PYEOF_FAV
+
+
+      # عبدالرحمن: «احرص على سجل» — الحفاظ على سجل المشاهدة دقيقاً
+      # محفوظاً بترتيب الأحدث أولاً. الفحص: المزامنة تحدّث الصفوف في
+      # مكانها فلا تمسح lastWatchedDate، والتسجيل من المشغّل الكامل
+      # فقط لا من تركيز أو معاينة دليل، والقسم مرتب بالأحدث. تهديدان
+      # حقيقيان: لمسات قنوات التنقل المعلّقة تعيش في الذاكرة فقط
+      # فتضيع إن قُتل التطبيق قبل الإغلاق، وشرط progress>0 قد يسقط
+      # الحفظ الأخير إن كانت ساعة البث صفراً فتضيع اللمسات معه.
+      # الإصلاح: اللمسات المعلّقة تُحفظ على القرص فوراً وتُستعاد عند
+      # الإقلاع وتُمسح بعد كتابتها، والبث يتجاوز شرط التقدم.
+      - name: JULL watch history held touches survive kill
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_HISTORY'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          writer = "Lume/Services/Player/WatchProgressWriter.swift"
+          patch(writer,
+                "    private var heldLiveTouches: [String: Date] = [:]\n",
+                "    private var heldLiveTouches: [String: Date] = [:]\n"
+                "\n"
+                "    /// Held touches on disk, so a kill mid-surf cannot lose the\n"
+                "    /// watch history they carry. A small id->date map, cleared\n"
+                "    /// the moment the touches land in SwiftData.\n"
+                "    private static let heldTouchesKey = \"jull.heldLiveTouches.v1\"\n")
+          patch(writer,
+                "    init(container: ModelContainer) {\n"
+                "        context = ModelContext(container)\n",
+                "    init(container: ModelContainer) {\n"
+                "        context = ModelContext(container)\n"
+                "        if let data = UserDefaults.standard.data(forKey: Self.heldTouchesKey),\n"
+                "           let restored = try? JSONDecoder().decode([String: Date].self, from: data) {\n"
+                "            heldLiveTouches = restored\n"
+                "        }\n")
+          patch(writer,
+                "        guard progress > 0 else { return nil }\n",
+                "        // A live touch is history, not progress: at clock 0 (a\n"
+                "        // failed or just-opened channel) the flush must still\n"
+                "        // land, held touches included, or the record is lost.\n"
+                "        if case .live = ref {} else {\n"
+                "            guard progress > 0 else { return nil }\n"
+                "        }\n")
+          patch(writer,
+                "                if holdLive {\n"
+                "                    heldLiveTouches[id] = Date()\n"
+                "                } else {\n",
+                "                if holdLive {\n"
+                "                    heldLiveTouches[id] = Date()\n"
+                "                    persistHeldTouches()\n"
+                "                } else {\n")
+          patch(writer,
+                "    private func touchLive(id: String) throws {\n"
+                "        var touches = heldLiveTouches\n"
+                "        heldLiveTouches = [:]\n",
+                "    private func persistHeldTouches() {\n"
+                "        if let data = try? JSONEncoder().encode(heldLiveTouches) {\n"
+                "            UserDefaults.standard.set(data, forKey: Self.heldTouchesKey)\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    private func touchLive(id: String) throws {\n"
+                "        var touches = heldLiveTouches\n"
+                "        heldLiveTouches = [:]\n"
+                "        UserDefaults.standard.removeObject(forKey: Self.heldTouchesKey)\n")
+          print("JULL watch history held touches applied")
+          PYEOF_HISTORY
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
