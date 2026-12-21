@@ -3932,6 +3932,340 @@ jobs:
           print("JULL easy sync bundle + reminder fix applied")
           PYEOF_EASYSYNC
 
+
+      # صديق عبدالرحمن (مستخدم جديد) فتح البث المباشر فوجد فئات بلا
+      # قنوات: الاختيار الأول كان أول فئة حرفياً ولو فارغة، وبوابة أول
+      # استيراد لا تغطي المزامنة المنتظرة أو الفاشلة أو M3U. الآن يُختار
+      # أول قسم فيه قنوات فعلاً (فحص LIMIT 1 مفهرس، سقف 80 فئة)، ويُعاد
+      # الاختيار عند اكتمال المزامنة إن بقي المختار فارغاً ولم يختره
+      # المستخدم بنفسه، وأثناء أول استيراد تظهر حالة المزامنة الصادقة
+      # بدل هياكل فئات فارغة. وعمود الفئات أوسع (340←420) مع تصغير
+      # خط تدريجي حتى لا تُقص أسماء الفئات الطويلة.
+      - name: JULL first non-empty live category and wider rail
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_LIVECAT'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # 1) بوابة أول استيراد: جارٍ أو منتظر أو فشل، Xtream وM3U معاً
+          queue = "Lume/Services/Sync/AutoSyncQueue.swift"
+          patch(queue,
+                "    func isFirstImportAwaiting(_ step: SyncStep, in scope: CatalogScope) -> Bool {\n"
+                "        guard !scope.isCombined, let running, running.job.isFirstImport,\n"
+                "              scope.playlistIDs.contains(running.job.id) else { return false }\n"
+                "        return running.progress.isAwaiting(step)\n"
+                "    }\n",
+                "    func isFirstImportAwaiting(_ step: SyncStep, in scope: CatalogScope) -> Bool {\n"
+                "        guard !scope.isCombined, let running, running.job.isFirstImport,\n"
+                "              scope.playlistIDs.contains(running.job.id) else { return false }\n"
+                "        return running.progress.isAwaiting(step)\n"
+                "    }\n"
+                "\n"
+                "    /// Whether the Live TV tab should show the sync itself rather than\n"
+                "    /// category shells with no channels in them yet: a first import\n"
+                "    /// running (Xtream's live step is last; M3U imports channels in\n"
+                "    /// its import step), still queued behind another sync, or just\n"
+                "    /// failed — the failure state carries Try Again. A playlist that\n"
+                "    /// has synced before keeps its rail while it refreshes.\n"
+                "    func isFirstImportLiveAwaiting(in scope: CatalogScope) -> Bool {\n"
+                "        guard !scope.isCombined else { return false }\n"
+                "        if let running, running.job.isFirstImport,\n"
+                "           scope.playlistIDs.contains(running.job.id),\n"
+                "           running.progress.isAwaiting(.liveStreams)\n"
+                "               || running.progress.isAwaiting(.playlistImport) {\n"
+                "            return true\n"
+                "        }\n"
+                "        if pending.contains(where: {\n"
+                "            $0.job.isFirstImport && scope.playlistIDs.contains($0.job.id)\n"
+                "        }) {\n"
+                "            return true\n"
+                "        }\n"
+                "        if let recent, recent.failed, recent.job.isFirstImport,\n"
+                "           scope.playlistIDs.contains(recent.job.id) {\n"
+                "            return true\n"
+                "        }\n"
+                "        return false\n"
+                "    }\n")
+
+          # رسالة صادقة في لوحة القنوات أثناء أول استيراد، دون حبس
+          # التصفح (المزامنة في الخلفية قرار عبدالرحمن): الفئات تظهر
+          # والفراغ يقول إن القنوات في الطريق أو إن المزامنة فشلت.
+          empty = "Lume/Views/LiveTV/LiveTVEmptyState.swift"
+          patch(empty,
+                "struct LiveTVEmptyState: View {\n",
+                "/// An empty category's detail pane. During a first import the\n"
+                "/// categories land long before the channels (Xtream syncs live\n"
+                "/// streams last), so \"no channels in this category\" would be a\n"
+                "/// lie while the sync is still running, queued or just failed;\n"
+                "/// say the sync is coming instead, and keep browsing free.\n"
+                "struct LiveCategoryEmptyState: View {\n"
+                "    let catalogScope: CatalogScope\n"
+                "    @Environment(AutoSyncQueue.self) private var autoSyncQueue: AutoSyncQueue?\n"
+                "\n"
+                "    var body: some View {\n"
+                "        if autoSyncQueue?.isFirstImportLiveAwaiting(in: catalogScope) == true {\n"
+                "            SyncAwareEmptyState {\n"
+                "                ContentUnavailableView(\n"
+                "                    \"جارية مزامنة القنوات\",\n"
+                "                    systemImage: \"antenna.radiowaves.left.and.right\",\n"
+                "                    description: Text(\"الفئات وصلت والقنوات في الطريق، انتظر اكتمال المزامنة أو اختر فئة أخرى\")\n"
+                "                )\n"
+                "            }\n"
+                "        } else {\n"
+                "            ContentUnavailableView(\n"
+                "                \"No Channels\",\n"
+                "                systemImage: \"antenna.radiowaves.left.and.right\",\n"
+                "                description: Text(\"This category has no channels\")\n"
+                "            )\n"
+                "        }\n"
+                "    }\n"
+                "}\n"
+                "\n"
+                "struct LiveTVEmptyState: View {\n")
+          for path, indent in [
+              ("Lume/Views/LiveTV/EPG/EPGGuideView.swift", "                "),
+              ("Lume/Views/LiveTV/ChannelsListView.swift", "                        "),
+          ]:
+              patch(path,
+                    indent + "ContentUnavailableView(\n"
+                    + indent + "    \"No Channels\",\n"
+                    + indent + "    systemImage: \"antenna.radiowaves.left.and.right\",\n"
+                    + indent + "    description: Text(\"This category has no channels\")\n"
+                    + indent + ")\n",
+                    indent + "LiveCategoryEmptyState(catalogScope: catalogScope)\n")
+          patch("Lume/Views/LiveTV/LiveTVTVComponents.swift",
+                "                            ContentUnavailableView(\n"
+                "                                \"No Channels\",\n"
+                "                                systemImage: \"antenna.radiowaves.left.and.right\",\n"
+                "                                description: Text(\"This category has no channels\")\n"
+                "                            )\n"
+                "                            .padding(.top, 80)\n",
+                "                            LiveCategoryEmptyState(catalogScope: catalogScope)\n"
+                "                                .padding(.top, 80)\n")
+
+          view = "Lume/Views/LiveTV/LiveTVView.swift"
+
+          # 2) اختيار أول قسم فيه قنوات، وإعادة اختيار عند اكتمال المزامنة
+          patch(view,
+                "    @State private var fallbackSection: LiveTVSection?\n",
+                "    @State private var fallbackSection: LiveTVSection?\n"
+                "    /// The viewer picked a section themselves; the empty-selection\n"
+                "    /// reseed below must never move them off a category they chose,\n"
+                "    /// even an empty one.\n"
+                "    @State private var userPickedSection = false\n")
+          patch(view,
+                "                        layout(for: groups)\n"
+                "                            .task(id: catalogScope.token) { seedSelection(from: groups.allSections) }\n",
+                "                        layout(for: groups)\n"
+                "                            .task(id: catalogScope.token) { seedSelection(from: groups.allSections) }\n"
+                "                            .onChange(of: categories.count) { _, _ in\n"
+                "                                reseedIfSelectionEmpty(from: groups.allSections)\n"
+                "                            }\n"
+                "                            .onChange(of: autoSyncQueue?.running?.job.id) { _, runningID in\n"
+                "                                if runningID == nil {\n"
+                "                                    reseedIfSelectionEmpty(from: groups.allSections)\n"
+                "                                }\n"
+                "                            }\n")
+          patch(view,
+                "    private var selectedSectionBinding: Binding<LiveTVSection?> {\n"
+                "        Binding(get: { selectedSection }, set: { selectedSection = $0 })\n"
+                "    }\n",
+                "    private var selectedSectionBinding: Binding<LiveTVSection?> {\n"
+                "        Binding(get: { selectedSection }, set: {\n"
+                "            selectedSection = $0\n"
+                "            if $0 != nil { userPickedSection = true }\n"
+                "        })\n"
+                "    }\n")
+          patch(view,
+                "    private func seedSelection(from sections: [LiveTVSection]) {\n"
+                "        if seededScopeToken != nil, seededScopeToken != catalogScope.token {\n"
+                "            selectedSection = sections.first\n"
+                "        } else if selectedSection == nil {\n"
+                "            selectedSection = sections.first\n"
+                "        }\n"
+                "        seededScopeToken = catalogScope.token\n"
+                "    }\n",
+                "    private func seedSelection(from sections: [LiveTVSection]) {\n"
+                "        if seededScopeToken != nil, seededScopeToken != catalogScope.token {\n"
+                "            userPickedSection = false\n"
+                "            selectedSection = firstNonEmptySection(from: sections)\n"
+                "        } else if selectedSection == nil {\n"
+                "            selectedSection = firstNonEmptySection(from: sections)\n"
+                "        }\n"
+                "        seededScopeToken = catalogScope.token\n"
+                "    }\n"
+                "\n"
+                "    /// After a sync lands (or categories arrive) an auto-seeded empty\n"
+                "    /// category must not strand a new viewer on \"no channels\" while\n"
+                "    /// neighbouring categories are full. A category the viewer\n"
+                "    /// picked themselves is never moved.\n"
+                "    private func reseedIfSelectionEmpty(from sections: [LiveTVSection]) {\n"
+                "        guard !userPickedSection else { return }\n"
+                "        if let selectedSection, sectionHasChannels(selectedSection) { return }\n"
+                "        if let next = firstNonEmptySection(from: sections),\n"
+                "           next.id != selectedSection?.id {\n"
+                "            selectedSection = next\n"
+                "        }\n"
+                "    }\n"
+                "\n"
+                "    /// The first section that actually holds channels. Providers list\n"
+                "    /// empty categories, and seeding the literal first one opened\n"
+                "    /// Live TV on \"no channels in this category\" for a new viewer.\n"
+                "    /// Each probe is an indexed `LIMIT 1` on (categoryId, isHidden);\n"
+                "    /// capped so a catalog of empty shells cannot stall entry.\n"
+                "    private func firstNonEmptySection(from sections: [LiveTVSection]) -> LiveTVSection? {\n"
+                "        for section in sections.prefix(80) where sectionHasChannels(section) {\n"
+                "            return section\n"
+                "        }\n"
+                "        return sections.first\n"
+                "    }\n"
+                "\n"
+                "    private func sectionHasChannels(_ section: LiveTVSection) -> Bool {\n"
+                "        switch section {\n"
+                "        case .favorites, .recentlyWatched:\n"
+                "            // Offered only when their probes found a visible channel.\n"
+                "            return true\n"
+                "        case let .category(category):\n"
+                "            let categoryId = category.id\n"
+                "            var descriptor = FetchDescriptor<LiveStream>(\n"
+                "                predicate: #Predicate { $0.categoryId == categoryId && $0.isHidden == false }\n"
+                "            )\n"
+                "            descriptor.fetchLimit = 1\n"
+                "            return ((try? modelContext.fetchCount(descriptor)) ?? 0) > 0\n"
+                "        }\n"
+                "    }\n")
+
+          # 3) عمود فئات أوسع وخط يصغر تدريجياً بدل قص الأسماء
+          rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
+          patch(rail,
+                "        static let width: CGFloat = 340\n",
+                "        static let width: CGFloat = 420\n")
+          patch(rail,
+                "                    // One line at one size: long provider category names\n"
+                "                    // truncate rather than wrap, so every row keeps the same\n"
+                "                    // height.\n",
+                "                    // One line, shrinking before it truncates: long\n"
+                "                    // provider category names stay readable in full\n"
+                "                    // while every row keeps the same height.\n")
+          patch(rail,
+                "                        .lineLimit(1)\n"
+                "                        .truncationMode(.tail)\n",
+                "                        .lineLimit(1)\n"
+                "                        .minimumScaleFactor(0.72)\n"
+                "                        .truncationMode(.tail)\n")
+          print("JULL live empty category + wider rail applied")
+          PYEOF_LIVECAT
+
+
+      # عبدالرحمن: تبديل الصوت داخل بث ثمانية متعدد المسارات أحياناً
+      # لا يعمل. AetherEngine الافتراضي يبدّل صوت البث بإعادة بناء
+      # الجلسة وفتح المصدر من جديد ما لم تحمل الجلسة حلقة حزم
+      # (AE#1100)، وJULL لم يطلب حلقة قط (dvrWindowSeconds فارغة)،
+      # فكل اختيار يعيد فتح اتصال المزود، واتصال محدود الجلسات أو
+      # رابط لمرة واحدة قد يرفض أو يرد بالمسار الافتراضي فيمر
+      # الاختيار صامتاً بلا أثر. الآن حلقة صغيرة 180 ثانية للمخرج
+      # الأساسي في البث ليتم التبديل داخل الجلسة دون إعادة فتح،
+      # وتحقق بعد خمس ثوانٍ يعيد إصدار الاختيار مرة واحدة إن بقي
+      # المحرك على مسار آخر.
+      - name: JULL live audio track switch in place and verified
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_AUDIOSWITCH'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # 1) حلقة حزم صغيرة للبث الأساسي: التبديل داخل الجلسة
+          bridge = "LumeAetherBridge/Sources/LumeAetherBridge/LumeAetherSession.swift"
+          patch(bridge,
+                "    /// Fields the request does not carry keep the engine's defaults, and\n"
+                "    /// `dvrWindowSeconds` stays nil: Lume offers no timeshift on this engine.\n",
+                "    /// Fields the request does not carry keep the engine's defaults. A\n"
+                "    /// primary live load asks for a small packet ring below; nothing\n"
+                "    /// else here offers timeshift.\n")
+          patch(bridge,
+                "        options.httpHeaders = request.httpHeaders\n",
+                "        if request.isLive, !request.isSecondaryOutput {\n"
+                "            // A multi-track live channel (Thmanyah carries several\n"
+                "            // commentaries) switches audio in place only when the\n"
+                "            // software live route holds a packet ring with every\n"
+                "            // track in it (AE#1100). Without one the engine rebuilds\n"
+                "            // the session and reopens the source, and a\n"
+                "            // session-limited or one-shot provider URL can refuse\n"
+                "            // that reopen or answer with the default track, so the\n"
+                "            // viewer's pick silently does nothing. 180 s is enough\n"
+                "            // ring to switch at the playhead; the byte budget keeps\n"
+                "            // the disk cost bounded on a high-bitrate channel.\n"
+                "            // Secondary outputs (multiview tiles, guide previews)\n"
+                "            // keep no ring: nobody switches their audio.\n"
+                "            options.dvrWindowSeconds = 180\n"
+                "            options.liveDVRByteBudget = 256 << 20\n"
+                "        }\n"
+                "        options.httpHeaders = request.httpHeaders\n")
+          patch("Lume/Services/Player/AetherEngineOptions.swift",
+                "/// are absent here — including `dvrWindowSeconds`, which stays nil (no DVR).\n",
+                "/// are absent here. `dvrWindowSeconds` is set in the bridge for a\n"
+                "/// primary live load only, as the ring an in-place audio switch needs.\n")
+
+          # 2) تحقق أن الاختيار وصل، وإعادة إصداره مرة واحدة إن لم يصل
+          coord = "Lume/Views/Player/AetherEngineCoordinator.swift"
+          patch(coord,
+                "        private var manualAudioTrackID: Int?\n",
+                "        private var manualAudioTrackID: Int?\n"
+                "        /// Verifies a hand audio pick actually landed; see\n"
+                "        /// `selectAudioTrack(id:)`.\n"
+                "        private var audioSwitchVerifyTask: Task<Void, Never>?\n")
+          patch(coord,
+                "            loadTask?.cancel()\n"
+                "            startupTask?.cancel()\n",
+                "            loadTask?.cancel()\n"
+                "            startupTask?.cancel()\n"
+                "            audioSwitchVerifyTask?.cancel()\n"
+                "            audioSwitchVerifyTask = nil\n")
+          patch(coord,
+                "        func selectAudioTrack(id: String) {\n"
+                "            guard let index = Int(id) else { return }\n"
+                "            manualAudioTrackID = index\n"
+                "            trackCarry.audio = session?.audioTracks.first { $0.id == index }.map(Self.carryTrack)\n"
+                "            session?.selectAudioTrack(id: index)\n"
+                "        }\n",
+                "        func selectAudioTrack(id: String) {\n"
+                "            guard let index = Int(id) else { return }\n"
+                "            manualAudioTrackID = index\n"
+                "            trackCarry.audio = session?.audioTracks.first { $0.id == index }.map(Self.carryTrack)\n"
+                "            session?.selectAudioTrack(id: index)\n"
+                "            // A live pick can fail silently: the engine rebuilds the\n"
+                "            // session on some routes, and a reopen the provider\n"
+                "            // refuses leaves the old track playing with no error\n"
+                "            // surfaced. Verify the pick landed and re-issue it once;\n"
+                "            // the engine merges rapid picks, so a switch still in\n"
+                "            // flight is not disturbed. A newer pick, a channel change\n"
+                "            // or teardown cancels this through the guards and endLoad.\n"
+                "            audioSwitchVerifyTask?.cancel()\n"
+                "            let url = currentMedia?.url\n"
+                "            audioSwitchVerifyTask = Task { [weak self] in\n"
+                "                try? await Task.sleep(for: .seconds(5))\n"
+                "                guard !Task.isCancelled, let self,\n"
+                "                      self.manualAudioTrackID == index,\n"
+                "                      self.currentMedia?.url == url,\n"
+                "                      self.session?.activeAudioTrackID != index\n"
+                "                else { return }\n"
+                "                Logger.player.error(\"Audio pick \\(index) did not land; re-issuing once\")\n"
+                "                self.session?.selectAudioTrack(id: index)\n"
+                "                self.publishMedia()\n"
+                "            }\n"
+                "        }\n")
+          print("JULL live audio switch in place + verified applied")
+          PYEOF_AUDIOSWITCH
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
