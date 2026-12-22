@@ -1,4 +1,5 @@
 name: Build JULL tvOS + iOS IPA
+# JULL slim workflow v151b: comments stripped to fit GitHub 500KB limit; steps unchanged
 
 on:
   workflow_dispatch:
@@ -13,14 +14,11 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      # المشروع يعتمد على ثلاث حزم محلية شقيقة بمسارات ../ — لذلك
-      # يُستنسخ المشروع في مجلد فرعي والحزم بجانبه في جذر مساحة العمل.
       - name: Checkout JULL (Lume fork)
         uses: actions/checkout@v4
         with:
           path: lume
 
-      # إن رُفع المشروع كملف ZIP واحد (من الجوال) فكّ ضغطه هنا
       - name: Unzip project if uploaded as ZIP
         working-directory: lume
         run: |
@@ -29,7 +27,6 @@ jobs:
           fi
           ls
 
-      # تطبيق نسخة PiP صورة المعلّق من مجلد patches
       - name: Apply commentator PiP overlay patch
         run: |
           if [ -f lume/patches/CommentatorOverlay.swift ]; then
@@ -37,8 +34,6 @@ jobs:
             echo "PiP overlay applied"
           fi
 
-      # أيقونة المعلّق داخل صف تحكم المشغّل الأصلي بجانب الصوت
-      # والترجمة، ولوحته مودال يعطّل المشغّل خلفها.
       - name: Commentator icon in control row and modal panel
         working-directory: lume
         run: |
@@ -72,8 +67,6 @@ jobs:
           PYEOF
 
 
-      # المعلّق على الآيفون أيضاً: الطبقة كانت مقصورة على tvOS فلا
-      # خانة معلّق في iOS لإضافة مصدر Anis واختباره ونقله بالباركود.
       - name: JULL commentator on iPhone
         working-directory: lume
         run: |
@@ -90,8 +83,6 @@ jobs:
           print("patched FullScreenPlayerView: commentator on iOS")
           PYEOF_IOS_COMM
 
-      # استوديو مزامنة المعلّق: إيقاف الصورة الرئيسية مدة معلومة
-      # عبر نقل التشغيل المشترك الذي تربطه المحركات الخمسة كلها.
       - name: TimeShift studio main picture pause
         working-directory: lume
         run: |
@@ -119,9 +110,6 @@ jobs:
           print("patched NowPlayingService for TimeShift studio")
           PYEOF_TS
 
-      # صوت الملعب على tvOS: ربط PlayerVolumeStore بالمحركات كان مقصوراً
-      # على macOS، فتغيير أجواء الملعب لا يصل لأي محرك على Apple TV.
-      # تقرير جودة البث: تقييم البت ريت الفعلي وحفظ آخر قياس لكل قناة
       - name: Apply stream quality report
         working-directory: lume
         run: |
@@ -183,9 +171,6 @@ jobs:
                 '    private func tagText(_ tag: String?) -> Text {\n')
           PYEOF_Q
 
-      # دليل EPG: عمود قنوات أوسع وأسماء كاملة، وتمرير عمودي من عمود
-      # القنوات نفسه على الآيفون (العمود مجمّد خارج منطقة التمرير، فالسحب
-      # عليه لم يكن يحرّك الشبكة).
       - name: Apply EPG guide fixes
         working-directory: lume
         run: |
@@ -202,20 +187,16 @@ jobs:
               print('epg patched', rel)
 
           comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
-          # tvOS: عمود أوسع وصف أطول واسمان بسطرين بدل سطر مقصوص
           patch(comp, 'let channelColumnWidth: CGFloat = 340',
                 'let channelColumnWidth: CGFloat = 430')
           patch(comp, 'rowHeight: 70,', 'rowHeight: 84,')
           patch(comp, 'focusedBlockHeight: 80,', 'focusedBlockHeight: 94,')
-          # iOS: عمود أوسع وصف أطول وثلاثة أسطر للاسم
           patch(comp, 'rowHeight: 64,', 'rowHeight: 74,')
           patch(comp, 'channelColumnWidth: 136,', 'channelColumnWidth: 172,')
           patch(comp, 'focusedBlockHeight: 64,', 'focusedBlockHeight: 74,')
-          # الدليل المصغّر تحت مشغّل الآيفون
           patch(comp, 'rowHeight: 48,', 'rowHeight: 58,')
           patch(comp, 'channelColumnWidth: 104,', 'channelColumnWidth: 132,')
           patch(comp, 'focusedBlockHeight: 48,', 'focusedBlockHeight: 58,')
-          # ثلاثة أسطر للاسم على كل منصات اللمس/المؤشر (macOS وiOS والمصغّر)
           p = pathlib.Path(comp)
           s = p.read_text()
           n = s.count('channelNameLineLimit: 2,')
@@ -226,7 +207,6 @@ jobs:
           patch(comp, 'channelNameLineLimit: 1,', 'channelNameLineLimit: 2,')
 
           chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
-          # وسوم الجودة تخرج من الاسم إلى شارة صغيرة، والاسم الأصلي لا يتغير
           patch(chrome,
                 '            logo\n'
                 '            Text(name)\n'
@@ -280,7 +260,6 @@ jobs:
                 '    }\n')
 
           scroller = 'Lume/Views/LiveTV/EPG/EPGGridScroller.swift'
-          # حالة سحب عمود القنوات على منصات اللمس
           patch(scroller,
                 '    @State private var scrollRequest: EPGScrollRequest?\n',
                 '    @State private var scrollRequest: EPGScrollRequest?\n'
@@ -290,7 +269,6 @@ jobs:
                 '        /// إزاحة الشبكة العمودية عند بدء سحب عمود القنوات.\n'
                 '        @State private var columnDragStartY: CGFloat?\n'
                 '    #endif\n')
-          # تمرير سحب العمود إلى الشبكة
           patch(scroller,
                 '                EPGFrozenColumn(\n'
                 '                    rows: rows,\n'
@@ -349,8 +327,6 @@ jobs:
           PYEOF_EPG
 
 
-      # تصميم JULL بأسلوب Apple الأصلي باختيار عبدالرحمن: أسود
-      # ورمادي نظامي وتركيز أبيض في دليل EPG، بلا blur حي.
       - name: Apply JULL Apple native design
         working-directory: lume
         run: |
@@ -367,13 +343,10 @@ jobs:
               print('apple design patched', rel)
 
           comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
-          # لون «الآن/المباشر» أزرق نظامي مثل مؤشرات Apple
           patch(comp, '    static let live = Color.blue',
                 '    static let live = Color(.sRGB, red: 10 / 255, green: 132 / 255, blue: 1)')
-          # حد بطاقة التركيز أبيض ناعم مثل بطاقات Apple TV
           patch(comp, '    static let cardBorder = adaptive(light: .clear, dark: .white.opacity(0.6))',
                 '    static let cardBorder = adaptive(light: .clear, dark: .white.opacity(0.85))')
-          # كتلة البرنامج: رمادي نظامي، المركّزة أوضح والحية متوسطة
           patch(comp,
                 '        if isFocused {\n'
                 '            return .primary.opacity(0.18)\n'
@@ -385,8 +358,6 @@ jobs:
                 '        return .primary.opacity(isLive ? 0.16 : 0.05)\n')
 
           chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
-          # خلية القناة: صفها المركّز رمادي أوضح بحد أبيض ناعم،
-          # وغير المركّزة رمادي خفيف مثل قوائم Apple
           patch(chrome,
                 '        case .hub: EPGColors.cardFill\n'
                 '        case .row: .primary.opacity(0.15)\n'
@@ -402,9 +373,6 @@ jobs:
                 '        case .row: .primary.opacity(0.55)\n'
                 '        case .none: .primary.opacity(0.12)\n')
 
-          # كل التطبيق بأسلوب Apple: لون تمييز محايد (أسود فاتحاً
-          # وأبيض داكناً) بدل الأزرق، في الرئيسية والأفلام والمسلسلات
-          # والبحث والرياضة والمفضلة والإعدادات وخانات المفاتيح.
           accent_json = pathlib.Path('Lume/Assets.xcassets/AccentColor.colorset/Contents.json')
           accent_json.write_text(
               '{\n  "colors" : [\n'
@@ -415,7 +383,6 @@ jobs:
               '{ "alpha" : "1.000", "blue" : "1.000", "green" : "1.000", "red" : "1.000" } }, "idiom" : "universal" }\n'
               '  ],\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n')
           print('apple design patched AccentColor')
-          # تمييز البث المباشر أبيض محايد بدل أزرق الزجاج السابق
           patch('Lume/Views/LiveTV/LiveTVPalette.swift',
                 '    static let accent = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1, opacity: 1)',
                 '    static let accent = Color.white')
@@ -455,9 +422,6 @@ jobs:
                     '            #if os(macOS) || os(tvOS) || os(iOS)\n                .playerVolume(coordinator)\n            #endif\n')
           patch('Lume/Views/Player/KSPlayerEngineView.swift', ks_old, ks_new)
 
-          # reassertUserVolume يعمل على tvOS ويقرأ playerVolume، لكن
-          # إعلان الخاصية كان مقصوراً على macOS ففشل تجميع tvOS وحده
-          # (البناءات 31-33). وسّع الإعلان ليشمل tvOS.
           ks_decl_old = ('    #if os(macOS)\n'
                          '        /// Drives PiP on macOS in place of the layer\'s `isPipActive`, whose\n'
                          '        /// delegate leaves the PiP window\'s buttons dead there.\n'
@@ -485,9 +449,6 @@ jobs:
                         '                playerVolume(coordinator)\n            #else\n                self\n            #endif\n')
           patch('Lume/Views/Player/AetherEngineEngineView.swift', aether_old, aether_new)
 
-          # جلسة الصوت نفسها كانت macOS/tvOS فقط، فعلى الآيفون لا
-          # مخزن صوت في البيئة أصلاً: كتم صوت معلّق الفيديو ومنزلق
-          # الجمهور يغيّران قيمة مخزنة لا تصل لأي محرك. وسّع الحارسين.
           applier = pathlib.Path('Lume/Views/Player/PlayerVolumeApplier.swift')
           a = applier.read_text()
           guard = '#if os(macOS) || os(tvOS)'
@@ -496,14 +457,11 @@ jobs:
           applier.write_text(a.replace(guard, '#if os(macOS) || os(tvOS) || os(iOS)'))
           print('volume patched applier guards')
 
-          # KSPlayer يعيد فرض المستوى عند جاهزية كل بث؛ وسّع حارسه
-          # للآيفون حتى لا يرجع صوت الصورة بعد تبديل قناة أو إعادة اتصال.
           patch('Lume/Views/Player/KSPlayerEngineView+Volume.swift',
                 '        #if os(macOS) || os(tvOS)\n',
                 '        #if os(macOS) || os(tvOS) || os(iOS)\n')
           PYEOF2
 
-      # خانات مفاتيح API داخل التطبيق: نسخ شاشة الإعدادات وتعديل قراءة المفاتيح
       - name: Apply in-app API keys settings
         working-directory: lume
         run: |
@@ -527,7 +485,6 @@ jobs:
               p.write_text(s.replace(old, new))
               print("patched", rel, ":", old.strip()[:60])
 
-          # --- Settings category: new "مفاتيح API" page, always visible ---
           cat = "Lume/Views/Settings/SettingsCategory.swift"
           patch(cat, "    case iCloud, connectedServices\n",
                 "    case iCloud, connectedServices, apiKeys\n")
@@ -546,7 +503,6 @@ jobs:
           patch(sv, "                    case .connectedServices:\n                        TVConnectedServicesView()\n",
                 "                    case .connectedServices:\n                        TVConnectedServicesView()\n                    case .apiKeys:\n                        APIKeysSettingsView()\n")
 
-          # --- Clients: read the user's saved key dynamically, Info.plist fallback ---
           tmdb = "Lume/Services/Network/TMDBClient.swift"
           patch(tmdb, "    private let token: String?\n",
                 "    private var token: String? { Self.tokenFromBundle() }\n")
@@ -598,10 +554,6 @@ jobs:
           print("All API-keys patches applied")
           PYEOF
 
-      # Trakt ظاهر دائماً في الخدمات المتصلة (كان مخفياً حتى تُدخل مفاتيحه،
-      # فلا يراه عبدالرحمن أصلاً ليبدأ الربط)، مع حالة إعداد واضحة ورسالة
-      # بدل زر صامت عند غياب المفاتيح. والدليل المصغّر تحت مشغّل الآيفون:
-      # سحب عمود القنوات المجمّد يمرّر الشبكة عمودياً مثل الدليل الكامل.
       - name: Always show Trakt and fix mini guide column scrolling
         working-directory: lume
         run: |
@@ -617,8 +569,6 @@ jobs:
               p.write_text(s.replace(old, new))
               print('trakt/mini patched', rel)
 
-          # --- Trakt: قسم الخدمات المتصلة نفسه كان يختفي إن غابت مفاتيح
-          # كل الخدمات، فإظهاره دائماً شرط لوصول عبدالرحمن إلى Trakt ---
           patch('Lume/Views/Settings/SettingsView.swift',
                 '    /// Whether this build has credentials for any Connected Services entry.\n'
                 '    private var hasConnectedServices: Bool {\n'
@@ -631,7 +581,6 @@ jobs:
                 '        true\n'
                 '    }\n')
 
-          # iOS: Trakt بلا شرط isConfigured، والحالة تبيّن ما ينقصه
           patch('Lume/Views/Settings/SettingsPages.swift',
                 '                    if trakt.isConfigured {\n'
                 '                        NavigationLink {\n'
@@ -654,16 +603,12 @@ jobs:
                 '                        )\n'
                 '                    }\n')
 
-          # tvOS: Trakt بلا شرط، وSimkl/MDBList يبقيان كما هما
           patch('Lume/Views/Settings/TVConnectedServicesView.swift',
                 '                if TraktService.shared.isConfigured {\n'
                 '                    TVTraktIntegrationView()\n'
                 '                }\n',
                 '                TVTraktIntegrationView()\n')
 
-          # شاشة ربط iOS عند غياب المفاتيح: connect() يعود بصمت، فالزر
-          # يُعطَّل وتظهر خطوات الإعداد وزر يفتح موقع Trakt لإنشاء التطبيق؛
-          # وبعد إدخال المفاتيح يأخذه زر الربط لصفحة التفعيل بالموقع
           trakt_view = 'Lume/Views/Settings/TraktIntegrationView.swift'
           patch(trakt_view,
                 '                .disabled(trakt.isConnecting)\n',
@@ -685,7 +630,6 @@ jobs:
                 '                    }\n'
                 '                    if let error = trakt.connectionError {\n')
 
-          # شاشة ربط tvOS: نفس الرسالة (لا متصفح، فالعنوان نصاً) وتعطيل الزر
           tv_trakt = 'Lume/Views/Settings/TVTraktIntegrationView.swift'
           patch(tv_trakt,
                 '                .disabled(trakt.isConnecting)\n',
@@ -711,9 +655,6 @@ jobs:
                 '                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n'
                 '                }\n')
 
-          # --- الدليل المصغّر (iOS): عمود القنوات مجمّد خارج منطقة التمرير
-          # وبلا إيماءة، فالسحب عليه لم يكن يحرّك شيئاً؛ يُمرَّر إلى الشبكة
-          # بنفس أسلوب الدليل الكامل، مع مومنتوم عند الإفلات ---
           mini = 'Lume/Views/Player/PlayerCompanionGuideGrid.swift'
           patch(mini,
                 '        @State private var didStartInitialScroll = false\n',
@@ -765,10 +706,6 @@ jobs:
           PYEOF_TRAKT_MINI
 
 
-      # Trakt الحالي: التطبيقات الجديدة بلا Client Secret (PKCE للويب،
-      # وجهاز الربط عميل عام)، فالبوابة كانت تعطّل زر الربط رغم حفظ
-      # Client ID. يكفي Client ID وحده، والسر يُرسل فقط إن وُجد لتطبيقات
-      # قديمة. وكل OAuth على auth.trakt.tv حسب وثائق Trakt الحالية.
       - name: Trakt connect without client secret
         working-directory: lume
         run: |
@@ -905,9 +842,6 @@ jobs:
           print('Trakt without client secret applied')
           PYEOF_TRAKT_PKCE
 
-      # حقن معرف Trakt وحده: inject-env.sh الأصلي يشترط السرّ مع
-      # المعرف، وتطبيقات Trakt الجديدة بلا سرّ، فلم يكن المعرف
-      # المضمّن يصل التطبيق أبداً ويطلب الربط معرفاً يدوياً.
       - name: JULL Trakt client ID injection without secret
         working-directory: lume
         run: |
@@ -939,9 +873,6 @@ jobs:
           print('trakt inject patched')
           PYEOF_TRAKT_INJECT
 
-      # منتقي مصادر الأفلام والمسلسلات بروح AIOStreams دون تورنت أو خادم:
-      # تجميع نسخ اشتراكه أصلاً في Lume، ونضيف شرائح تصفية وفرزاً وشارات
-      # أوضح (ترميز/Atmos/ترجمة عربية من اسم النسخة) وشارة الأفضل.
       - name: VOD source picker filters and badges
         working-directory: lume
         run: |
@@ -958,7 +889,6 @@ jobs:
               print('aio patched', rel)
 
           picker = 'Lume/Views/Components/Detail/ContentSourcePicker.swift'
-          # شارات إضافية من اسم النسخة: ترميز وصوت وترجمة عربية
           patch(picker,
                 '        if let languageCode {\n'
                 '            parts.append(TrackLanguageMatcher.displayName(for: languageCode))\n'
@@ -980,7 +910,6 @@ jobs:
                 '            parts.append("ترجمة عربية")\n'
                 '        }\n'
                 '        return parts\n')
-          # حالة التصفية والفرز
           patch(picker,
                 '    #if os(tvOS)\n'
                 '        @FocusState private var focusedID: String?\n'
@@ -1029,7 +958,6 @@ jobs:
                 '        default: return 0\n'
                 '        }\n'
                 '    }\n')
-          # شرائح التصفية والفرز تحت العنوان
           patch(picker,
                 '        VStack(alignment: .leading, spacing: Metrics.headerSpacing) {\n'
                 '            header\n'
@@ -1075,7 +1003,6 @@ jobs:
                 '        .buttonStyle(.plain)\n'
                 '    }\n\n'
                 '    private var statusLine: String {\n')
-          # القائمة تعرض المصفّاة، وشارة الأفضل لأول نسخة صالحة
           patch(picker,
                 '                ForEach(request.options) { option in\n'
                 '                    row(option)\n'
@@ -1125,11 +1052,6 @@ jobs:
           print('All AIO source picker patches applied')
           PYEOF_AIO
 
-      # منتقي المصادر عند آلاف النسخ (5,127 عند عبدالرحمن) كان يتشنج والريموت
-      # لا يتحرك: visibleOptions تُحسب كل رسم بتصفية وفرز آلاف، وشارة الأفضل
-      # تمسح القائمة لكل صف، وForEach يفرّق آلاف الصفوف. الحل: حساب مرة واحدة
-      # عند الفتح/تغيير التصفية، شارة أفضلية محسوبة مرة، ورسم تدريجي 60 صفاً
-      # مع زر عرض المزيد. المشغّل لا يُمس.
       - name: JULL source picker progressive rendering
         working-directory: lume
         run: |
@@ -1193,10 +1115,6 @@ jobs:
           print('Source picker progressive rendering applied')
           PYEOF_PICKER_PERF
 
-      # بحث عربي جزئي متعدد الكلمات («سوق الق»): كان الشرط احتواء العبارة
-      # كاملة كما هي فلا نتائج إن اختلف ترتيب/فاصل. الآن تُطابَق كل كلمة
-      # مطبّعة على حدة في الأفلام والمسلسلات والقنوات، وتبويبات ورسائل
-      # البحث بالعربية صراحة مهما كانت لغة الجهاز. المشغّل لا يُمس.
       - name: JULL Arabic tokenized search and Arabic search UI
         working-directory: lume
         run: |
@@ -1309,13 +1227,6 @@ jobs:
           print('Arabic tokenized search and Arabic search UI applied')
           PYEOF_AR_SEARCH
 
-      # طلب عبدالرحمن: حذف كل الكتالوجات الخارجية وإبقاء اشتراك IPTV فقط،
-      # وحذف خانات السيرفر وStalker من إضافة الاشتراك. المحذوف بالضبط:
-      # قسم التصفح بالأنواع (دراما وغيرها) في الأفلام والمسلسلات، وصفوف
-      # الرئيسية الخارجية (رائج TMDB، قوائم Trakt/Simkl/MDBList، مقترحات
-      # لك)، وخيارا Stalker وServer من منتقي نوع الاشتراك على الآيفون
-      # (التلفاز مقيد أصلاً). الباقي: فئات اشتراكه ومحتواه، Xtream وM3U
-      # والباركود. البحث أصلاً من اشتراكه فقط. المشغّل لا يُمس.
       - name: JULL IPTV only catalogs and Xtream M3U only login
         working-directory: lume
         run: |
@@ -1331,7 +1242,6 @@ jobs:
           def delete(rel, old):
               patch(rel, old, '')
 
-          # كتالوجات الأنواع (دراما وغيرها) من الأفلام والمسلسلات
           delete('Lume/Views/Movies/MoviesView.swift',
                  '                            if !genres.isEmpty {\n'
                  '                                GenreGridSection(genres: genres, type: .vod)\n'
@@ -1357,7 +1267,6 @@ jobs:
                  '                SeriesGenreView(genre: selection.genre, scope: scope, animationNamespace: animationNamespace)\n'
                  '            }\n')
 
-          # صفوف الرئيسية الخارجية: لا رائج ولا قوائم خارجية ولا مقترحات
           patch('Lume/Views/Home/HomeView.swift',
                 '    func isSectionEnabled(_ section: HomeSection) -> Bool {\n'
                 '        section == .forYou\n'
@@ -1377,7 +1286,6 @@ jobs:
                 '        }\n'
                 '    }\n')
 
-          # إضافة الاشتراك على الآيفون: Xtream وM3U فقط، بلا Stalker/Server
           patch('Lume/Views/LoginView.swift',
                 '                    Section {\n'
                 '                        Picker("Playlist Type", selection: $sourceType) {\n'
@@ -1388,10 +1296,6 @@ jobs:
           print('IPTV-only catalogs and Xtream/M3U-only login applied')
           PYEOF_IPTV_ONLY
 
-      # فتح الصفحات بروح تطبيقات Apple: التفاصيل المحلية فوراً دون سبينر
-      # انتظار TMDB (الإثراء يحدّث في مكانه)، والصور من الكاش أصلاً فورية.
-      # ومزامنة أسرع بأمان: دفعات أكبر فحفظ أقل، مع بقاء تباعد طلبات
-      # المزود كما هو حتى لا يُكسر حد الاتصال. المشغّل لا يُمس.
       - name: JULL instant detail pages and larger sync batches
         working-directory: lume
         run: |
@@ -1438,10 +1342,6 @@ jobs:
           print('Instant detail pages and larger sync batches applied')
           PYEOF_SMOOTH
 
-      # إصلاح اتجاهات الريموت أثناء تصفح القنوات: فوق للصف اللي فوق وتحت للصف اللي تحت
-      # وضع Lume الافتراضي (channelUpDown) يجعل فوق ينتقل للقناة التالية في القائمة،
-      # فيقرأ كأنه معكوس. الافتراضي في JULL هو ترتيب القائمة، وبمفتاح تخزين جديد
-      # حتى لا تبقى قيمة قديمة محفوظة تعيد الانعكاس. الخيار يبقى في الإعدادات.
       - name: Fix inverted up/down channel surfing default
         working-directory: lume
         run: |
@@ -1470,7 +1370,6 @@ jobs:
           print("Up/down channel surfing default fixed to list order")
           PYEOF
 
-      # إعادة تسمية Lume Pro إلى JULL Pro في النصوص الظاهرة للمستخدم
       - name: Rename Lume Pro to JULL Pro in user-visible strings
         working-directory: lume
         run: |
@@ -1487,9 +1386,6 @@ jobs:
           print("JULL Pro replacements:", count)
           PYEOF
 
-      # هوية JULL كاملة: حذف كل توقيع Lume ظاهر (روابط/بريد/Discord/تقييم)
-      # مع إبقاء إشارة AGPL صغيرة في شكر وتقدير فقط، ونقر قناة الدليل
-      # المصغّر يشغّلها فوراً دون أن تحجب إيماءة السحب النقر.
       - name: JULL identity everywhere and mini guide channel tap
         working-directory: lume
         run: |
@@ -1510,10 +1406,8 @@ jobs:
               p.write_text(s2); print('jull-id subbed', rel)
 
           support = 'Lume/Views/Settings/SettingsView+Support.swift'
-          # iOS: حذف روابط الموقع والبريد وDiscord والتقييم، يبقى التشخيص
           sub(support, r'                if let url = SupportInfo\.websiteURL \{.*?                NavigationLink \{\n                    DebugSettingsView\(\)',
               '                NavigationLink {\n                    DebugSettingsView()', re.S)
-          # حول: شعار J واسم JULL
           patch(support,
               '                    Image(systemName: "play.tv.fill")\n'
               '                        .font(.title2)\n'
@@ -1526,7 +1420,6 @@ jobs:
               '                        .frame(width: 28, height: 28)\n'
               '                        .background(.white, in: .rect(cornerRadius: 6))\n')
           patch(support, '                        Text("Lume")\n', '                        Text(verbatim: "JULL")\n')
-          # tvOS: قسم الدعم بلا Discord/موقع/بريد
           sub(support, r'        var tvSupportSection: some View \{.*?\n        \}\n\n        /// A scannable QR code',
               '        var tvSupportSection: some View {\n'
               '            VStack(alignment: .leading, spacing: 16) {\n'
@@ -1561,7 +1454,6 @@ jobs:
               '                Text("Lume\'s playback engines build on these open-source projects. Each remains under its own license.")\n',
               '                Text(verbatim: "محركات تشغيل JULL مبنية على هذه المشاريع مفتوحة المصدر، وكلٌّ منها بترخيصه.")\n')
 
-          # التشخيص: بلا بريد مطوّر Lume ظاهراً أو وجهةً
           debug = 'Lume/Views/Settings/DebugSettingsView.swift'
           sub(debug, r'                    Button \{\n                        Task \{ await prepareThenEmail\(\) \}\n                    \} label: \{\n                        actionLabel\("Email Report to Developer", systemImage: "envelope"\)\n                    \}\n                    \.disabled\(isPreparing\)\n\n', '')
           sub(debug, r'                    if let url = SupportInfo\.emailURL \{.*?\n                    \}\n', '', re.S)
@@ -1585,7 +1477,6 @@ jobs:
           patch(tvdiag, '                Text("Something not working? Send a diagnostic summary to the developer.")\n',
               '                Text(verbatim: "ملخص تشخيص محلي على هذا الجهاز.")\n')
 
-          # روابط Lume الأخرى الظاهرة: خصوصية ودليل مسجّل
           paywall = 'Lume/Views/Premium/PaywallView.swift'
           sub(paywall, r'                    Button\("Privacy Policy"\) \{ openURL\(Self\.privacyURL\) \}\n', '')
           rec = 'Lume/Views/Settings/RecordingServerSettingsView.swift'
@@ -1596,7 +1487,6 @@ jobs:
           patch(tvrec, '                        Text("Scan the code with your phone or visit \\(SupportInfo.recorderGuideDisplay).")\n',
               '                        Text(verbatim: "دليل الإعداد على هذا الجهاز.")\n')
 
-          # --- الدليل المصغّر: نقر أي قناة يشغّلها فوراً ---
           grid = 'Lume/Views/Player/PlayerCompanionGuideGrid.swift'
           patch(grid,
               '        let metrics: EPGMetrics\n'
@@ -1604,8 +1494,6 @@ jobs:
               '        let metrics: EPGMetrics\n'
               '        let onSelectProgramme: ((PlayerCompanionGuideChannel, EPGProgramCell) -> Void)?\n'
               '        var onSelectChannel: ((PlayerCompanionGuideChannel) -> Void)?\n')
-          # النقر المكاني على العمود نفسه: السحب بحد 8 نقاط لا يفعّله،
-          # والنقر الخفيف لا يفعّل السحب، فلا يحجب أحدهما الآخر.
           patch(grid,
               '                                requestColumnScroll(y: start - value.predictedEndTranslation.height, animated: true)\n'
               '                            }\n'
@@ -1645,9 +1533,6 @@ jobs:
               '\n'
               '        /// The channel live, keeping the list the player zaps through.\n')
 
-          # --- مسح عام: أي Lume ظاهرة في نصوص Swift وملفات الترجمة ---
-          # تُستثنى ملفات الشكر/المصدر حيث تبقى إشارة AGPL وروابط المصدر،
-          # والمعرّفات الداخلية (LumeEngine وأخواتها) لا يمسّها حد الكلمة.
           skip = {'CreditsView.swift', 'SettingsView+TVComponents.swift',
                   'SupportInfo.swift', 'CreditsInfo.swift'}
           changed = 0
@@ -1670,16 +1555,12 @@ jobs:
               s2 = s2.replace('github.com/bilipp/JULL', 'github.com/bilipp/Lume')
               if s2 != s:
                   f.write_text(s2); print('xcstrings rebranded:', f)
-          # إشارة AGPL الوحيدة الباقية تُستعاد صريحة بعد المسح
           for rel in [credits, tv]:
               p = pathlib.Path(rel); s = p.read_text()
               assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
           print('JULL identity + mini guide tap applied')
           PYEOF_JULL_ID
 
-      # مصادر نقل المباراة في مركز الرياضة: تفضيل beIN والعربية والجودة عند
-      # الترتيب، حد أعلى للنتائج، وقنوات رياضية مرشحة عند غياب مطابقة EPG
-      # (خصوصاً للمباريات القادمة قبل توفر الدليل) مع وسمها كمرشحة لا مؤكدة.
       - name: Sports match sources ranking and candidate fallback
         working-directory: lume
         run: |
@@ -1697,7 +1578,6 @@ jobs:
 
           resolver = "Lume/Services/Sports/SportsChannelResolver.swift"
 
-          # 1) عند غياب أي مطابقة، اعرض قنوات رياضية مرشحة من الاشتراك
           patch(resolver,
                 "                resolved[fixture.id] = resolveOne(\n"
                 "                    fixture: fixture,\n"
@@ -1716,7 +1596,6 @@ jobs:
                 "                }\n"
                 "                resolved[fixture.id] = fixtureChannels\n")
 
-          # 2) ترتيب: بعد الدرجة، فضّل beIN والعربية والجودة، وحد أعلى 12 مصدراً
           patch(resolver,
                 "            if lhs.score != rhs.score { return lhs.score > rhs.score }\n"
                 "            return gap(lhs, kickoff) < gap(rhs, kickoff)\n",
@@ -1736,7 +1615,6 @@ jobs:
                 "        }\n"
                 "        return Array(resolved.prefix(12))\n")
 
-          # 3) دوال التفضيل والمرشحين، تُحقن قبل ranked
           helpers = '''
               /// Preference among equally-matched sources: Arabic broadcasters
               /// first (beIN above all), then picture quality from the name.
@@ -1834,9 +1712,6 @@ jobs:
           print("Sports match sources ranking and candidate fallback applied")
           PYEOF
 
-      # تخفيف ثقل التنقل في مشغّل الفيلم على tvOS: إزالة الزجاج والظلال من
-      # أزرار التحكم الخاملة (تُركَّب فوق فيديو 4K HDR) واستبدال مادة لوحة
-      # المعلومات بتعبئة داكنة، ورفع كاش صور القرص على tvOS لجهاز 128GB.
       - name: Lighten tvOS player overlay rendering
         working-directory: lume
         run: |
@@ -1899,11 +1774,9 @@ jobs:
               p.write_text(s.replace(old, new))
               print("patched", rel, ":", old.strip()[:60])
 
-          # Bonjour service for the local-network transfer listener/browser.
           patch("Lume/Info.plist",
                 "\t\t<string>_hue._tcp</string>\n",
                 "\t\t<string>_hue._tcp</string>\n\t\t<string>_jull-transfer._tcp</string>\n")
-          # Camera is used only to scan the Apple TV transfer QR code.
           patch("Lume/Info.plist",
                 "\t<key>TMDBAccessToken</key>\n",
                 "\t<key>NSCameraUsageDescription</key>\n"
@@ -1935,7 +1808,6 @@ jobs:
               p.write_text(s.replace(old, new))
               print("patched", rel, ":", old.strip()[:60])
 
-          # Apply the chosen accent at the scene root; neutral keeps system tint.
           patch("Lume/LumeApp.swift",
                 "    @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.defaultValue.rawValue\n",
                 "    @AppStorage(AppAppearance.storageKey) private var appearanceRaw = AppAppearance.defaultValue.rawValue\n"
@@ -1945,7 +1817,6 @@ jobs:
                 "                .appAppearance(AppAppearance.resolve(appearanceRaw))\n"
                 "                .tint(JULLAccentTheme.resolve(accentRaw).color)\n")
 
-          # Dim watched artwork (toggleable, on by default) under the checkmark.
           patch("Lume/Views/Components/Cards/WatchedBadge.swift",
                 "    func watchedBadge(_ isWatched: Bool) -> some View {\n"
                 "        overlay(alignment: .topTrailing) {\n",
@@ -1970,7 +1841,6 @@ jobs:
           """)
           print("dim watched modifier appended")
 
-          # Theme controls: iOS Appearance page and tvOS Home pane.
           patch("Lume/Views/Settings/SettingsPages.swift",
                 "                } footer: {\n"
                 "                    Text(\"Follow the device appearance, or keep JULL always in Dark or Light Mode.\")\n"
@@ -2017,7 +1887,6 @@ jobs:
               p.write_text(s.replace(old, new))
               print("patched", rel, ":", old.strip()[:60])
 
-          # Search includes upcoming programmes; tapping one plays its channel.
           patch("Lume/Views/SearchView.swift",
                 "                        } header: {\n"
                 "                            Text(verbatim: \"\\(results.count) نتيجة\")\n"
@@ -2035,7 +1904,6 @@ jobs:
                 "            }\n"
                 "            .searchField(text: $searchText)\n")
 
-          # Reminder button above the watch channels on both platforms.
           patch("Lume/Views/Sports/GameDetailSheet.swift",
                 "    private var watchCard: some View {\n"
                 "        VStack(alignment: .leading, spacing: 12) {\n"
@@ -2073,8 +1941,6 @@ jobs:
                 "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n",
                 "        self.init(name: row.name, logoURL: row.logoURL, catchupCapable: row.catchupCapable, metrics: metrics, highlight: highlight)\n"
                 "        self.channelNumber = row.stream.num\n")
-          # خطوة إصلاحات EPG سبقت هذه الخطوة وحوّلت الاسم إلى VStack
-          # فيه displayName وشارة الجودة، فالمرساة على بنيتها الجديدة.
           patch(cell,
                 "            logo\n            VStack(alignment: .leading, spacing: 3) {\n",
                 "            logo\n"
@@ -2113,9 +1979,6 @@ jobs:
               p.write_text(s.replace(old, new))
               print("patched", rel, ":", old.strip()[:60])
 
-          # 1) ImagePipeline concurrency cap: at most 8 network/decode loads
-          #    at once, queued loads wake with CancellationError when their
-          #    last viewer scrolls away (release() already cancels the task).
           img = "Lume/Services/Images/ImagePipeline.swift"
           patch(img,
                 "        config.urlCache = nil\n",
@@ -2210,9 +2073,6 @@ jobs:
           p.write_text(s.rstrip("\n") + "\n" + gate)
           print("appended ImageLoadGate")
 
-          # 2) Arabic normalizedName on the three catalog models: stored,
-          #    indexed, set in init, maintained at every sync rename site,
-          #    backfilled for existing rows in CatalogIndexBackfill.
           models = [
               ("Lume/Models/LiveStream.swift",
                "        [\\.isHidden, \\.lastWatchedDate]\n    )\n"),
@@ -2281,12 +2141,6 @@ jobs:
           for rel, old, new in renames:
               patch(rel, old, new)
 
-          # Backfill: indexes for existing stores plus the one-time fill of
-          # empty normalizedName via replace() chains mirroring the Swift
-          # normalizer. Runs before the container opens; on the first launch
-          # after updating the column does not exist yet and is skipped, the
-          # next launch fills it. Search falls back to `name` meanwhile, so
-          # no re-sync of the catalog is ever forced.
           backfill = "Lume/Models/CatalogIndexBackfill.swift"
           patch(backfill,
                 "        Index(\n"
@@ -2358,8 +2212,6 @@ jobs:
                 "    /// Guards against running `CREATE INDEX` on a store from before a model\n",
                 fill + "\n    /// Guards against running `CREATE INDEX` on a store from before a model\n")
 
-          # Search predicates: match the folded name as well as the raw one,
-          # so Arabic spelling variants hit and un-backfilled rows still work.
           search = "Lume/Views/SearchFetching.swift"
           patch(search,
                 "import SwiftData\nimport SwiftUI\n",
@@ -2381,7 +2233,6 @@ jobs:
                     f"        {var_name}.name.localizedStandardContains(query)\n",
                     f"        ({var_name}.name.localizedStandardContains(query) || {var_name}.normalizedName.localizedStandardContains(normalizedQuery))\n")
 
-          # 3) On-device timing: signpost names plus three call sites.
           patch("Lume/Services/Diagnostics/PerformanceSignposts.swift",
                 "    // Home\n",
                 "    // JULL field timing (see JULLPerf): cold launch, search, category.\n"
@@ -2433,9 +2284,6 @@ jobs:
           print("JULL perf step applied")
           PYEOF
 
-      # شارات تقييم احترافية مرسومة SwiftUI في تفاصيل الأفلام
-      # والمسلسلات، ورقم عريض بمقام رمادي، وتقييم البطل يطابق
-      # المصدر الأساسي (IMDb ثم TMDB).
       - name: JULL professional rating badges and hero consistency
         working-directory: lume
         run: |
@@ -2482,8 +2330,6 @@ jobs:
           ])
           PYEOF2
 
-      # من Nowseen: صفوف رائجة مرقمة وشريط تقدم على بطاقة الفيلم
-      # في الشبكات (بطاقات الرئيسية عندها شريط أصلاً).
       - name: JULL Nowseen numbered trending and card progress
         working-directory: lume
         run: |
@@ -2521,10 +2367,6 @@ jobs:
           PYEOF3
 
 
-      # إصلاح اختفاء حبوب التقييمات: الصف كان مخفياً عند فراغ
-      # MDBList والجلب الفارغ يُختم طازجاً فيمنع إعادة المحاولة.
-      # الآن حبة TMDB من التقييم المحلي عند الفراغ، وملاحظة صادقة
-      # إن لم يوجد شيء، ولا ختم طزاجة على نتيجة فارغة.
       - name: JULL ratings row never silently vanishes
         working-directory: lume
         run: |
@@ -2568,10 +2410,6 @@ jobs:
           print("JULL ratings visibility step applied")
           PYEOF4
 
-      # اختيار ذكي للمحرك: قناة HDR/Atmos معروفة قبل التشغيل (قياس سابق
-      # محفوظ أو وسم في اسم القناة) تبدأ بـAVPlayer حتى لا يضيع HDR وAtmos،
-      # وبقية قنوات IPTV تبدأ بـVLCKit. الاحتياط يتبع أولوية المستخدم،
-      # والمفتاح في إعدادات المحركات يوقف القاعدة.
       - name: JULL smart engine selection for HDR and Atmos
         working-directory: lume
         run: |
@@ -2615,9 +2453,6 @@ jobs:
           print("JULL smart engine step applied")
           PYEOF_SMART
 
-      # اختيار مشغّل الصورة من استوديو المعلّق ينعكس فوراً على
-      # القناة الحالية: الاستوديو يرسل إشعاراً والمضيف يبدّل
-      # محاولة المحرك دون تغيير المشغّل أو طريقة عرضه.
       - name: JULL picture engine choice from commentator studio
         working-directory: lume
         run: |
@@ -2641,10 +2476,6 @@ jobs:
           print("JULL picture engine step applied")
           PYEOF_ENGINE
 
-      # صفحة ممثل: الضغط على الممثل يعرض أعماله من مكتبة عبدالرحمن أولاً
-      # (أفلام ومسلسلات مرتبطة ببيانات الطاقم، دون تكرار النسخ) مع سيرة
-      # TMDB مختصرة إن توفرت وفرز بسيط. وحبوب تقييم مدمجة على هيرو
-      # الرئيسية: IMDb وTMDB وRT وجمهوره فقط، فوق زر التفاصيل.
       - name: JULL actor page and hero rating pills
         working-directory: lume
         run: |
@@ -2664,14 +2495,11 @@ jobs:
                   s = s.replace(old, new)
               p.write_text(s); print(f"patched {path}")
 
-          # iOS cast card becomes a link to the actor page.
           patch("Lume/Views/Components/Detail/MediaDetailComponents.swift", [
               ("                    CastCard(member: member)\n",
                "                    NavigationLink(value: JULLPersonRef(member)) {\n                        CastCard(member: member)\n                    }\n                    .buttonStyle(.plain)\n"),
           ])
 
-          # tvOS cast cards become links; the card keeps its own focus look
-          # via the link's focus, so drop its separate focusable.
           for rel in ["Lume/Views/TV/TVMovieDetailView.swift",
                       "Lume/Views/TV/TVSeriesDetailView.swift"]:
               patch(rel, [
@@ -2683,8 +2511,6 @@ jobs:
                "            .focused($isFocused)\n"),
           ])
 
-          # Register the actor destination on both detail screens (the tvOS
-          # variants render inside these, so one registration covers both).
           for rel, tv in [("Lume/Views/Movies/MovieDetailView.swift", "TVMovieDetailView(movie: movie)"),
                           ("Lume/Views/Series/SeriesDetailView.swift", "TVSeriesDetailView(series: series)")]:
               patch(rel, [
@@ -2694,7 +2520,6 @@ jobs:
                    "            .background(backgroundColor)\n            .navigationDestination(for: JULLPersonRef.self) { JULLPersonView(person: $0) }\n"),
               ])
 
-          # HeroItem exposes stored ratings for the hero pills.
           patch("Lume/Views/Home/HeroItem.swift", [
               ("    var homeItem: HomeMediaItem {",
                "    /// Stored aggregator ratings plus the local TMDB average, for the\n"
@@ -2712,7 +2537,6 @@ jobs:
                "    var homeItem: HomeMediaItem {"),
           ])
 
-          # iOS hero: pills under the overview, above Details.
           patch("Lume/Views/Home/HeroInfo.swift", [
               ("            actionButtons\n",
                "            if !hero.heroRatings.isEmpty {\n"
@@ -2721,8 +2545,6 @@ jobs:
                "            actionButtons\n"),
           ])
 
-          # tvOS hero: same pills, fixed-height slot so slide height and
-          # focus projection never change between heroes.
           patch("Lume/Views/Home/TVHomeScreen.swift", [
               ("                // One STRUCTURALLY STABLE Button for every slide",
                "                JULLHeroRatingsRow(ratings: hero.heroRatings, scale: 1.35)\n"
@@ -2733,10 +2555,6 @@ jobs:
           print("JULL actor page and hero pills step applied")
           PYEOF_PERSON
 
-      # تجربة مزامنة حية: مراحل وعدادات صادقة وبوسترات تظهر تدريجياً
-      # ونصائح قصيرة وإلغاء آمن، بدل حلقة تقدم صامتة.
-      # ثيم مزامنة جديد كامل بهوية JULL وبالعربية، يعمل في الخلفية
-      # دون حبس التصفح، ويفتح من زر المزامنة في الشريط العلوي.
       - name: JULL sync theme, background sync and top-bar button
         working-directory: lume
         run: |
@@ -2755,11 +2573,9 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # تبويب فارغ أثناء المزامنة: مختصر لا يحبس، والتفاصيل من الزر.
           patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
                 "            LibrarySyncingPlaceholder(progress: running.progress)\n",
                 "            JULLLiveSyncView(progress: running.progress)\n")
-          # سطر الخطوة بالعربية في كل الأسطح.
           patch("Lume/Views/Components/Library/SyncAwareEmptyState.swift",
                 "                Text(step.title)\n",
                 "                Text(JULLSyncText.stepTitle(step))\n")
@@ -2770,8 +2586,6 @@ jobs:
                 '            Text("Syncing")\n',
                 '            Text("جارية المزامنة…")\n')
 
-          # المزامنة في الخلفية: لا تحبس تبويباً بشاشتها أثناء الاستيراد
-          # الأول؛ المحتوى الجاهز يظهر والباقي يصل تباعاً.
           patch("Lume/Views/Movies/MoviesView.swift",
                 "                } else if layout.isEmpty || autoSyncQueue?.isFirstImportAwaiting(.movies, in: scope) == true {\n",
                 "                } else if layout.isEmpty {\n")
@@ -2783,13 +2597,10 @@ jobs:
                 "                    || autoSyncQueue?.isFirstImportAwaiting(.liveStreams, in: catalogScope) == true\n",
                 "                } else if categories.isEmpty || sourceHasNoLiveChannels\n")
 
-          # زر المزامنة في الشريط العلوي دائماً على tvOS، وضغطه يعرض
-          # ثيم المزامنة الجديد في أي حالة.
           patch("Lume/Views/MainTabView.swift",
                 "            selection == .sync || autoSyncQueue.isBusy || autoSyncQueue.recentFailure() != nil\n",
                 "            true\n")
 
-          # شاشة المزامنة نفسها هي الثيم الجديد على المنصتين.
           tv = pathlib.Path("Lume/Views/Sync/SyncActivityView+TV.swift")
           if "extension SyncActivityView" not in tv.read_text():
               print("ANCHOR FAIL tv sync extension"); sys.exit(1)
@@ -2819,7 +2630,6 @@ jobs:
           if s.count(marker) != 1:
               print(f"ANCHOR FAIL sync activity marker count={s.count(marker)}"); sys.exit(1)
           head = s[:s.index(marker)]
-          # محوّل الحالة للثيم الجديد، بجانب تعريف الحالة الأصلية.
           anchor = "    func retry() {\n        queue?.retryRecent(context: modelContext)\n    }\n"
           if head.count(anchor) != 1:
               print("ANCHOR FAIL sync retry"); sys.exit(1)
@@ -2851,8 +2661,6 @@ jobs:
           print("JULL sync theme step applied")
           PYEOF_SYNC
 
-      # زر باركود واضح في شاشة إضافة الاشتراك الأولى على tvOS يفتح
-      # مستقبل النقل المشفر نفسه، حتى لا يحتاج أول تشغيل إدخالاً بالريموت.
       - name: JULL QR receive on first-run Add Playlist (tvOS)
         working-directory: lume
         run: |
@@ -2871,8 +2679,6 @@ jobs:
                 "        @State var showJULLTransfer = false\n"
                 "        @State var jullTransferDone = false\n"
                 "    #endif\n")
-          # تبسيط دخول التلفاز: باركود بارز أعلى الشاشة مع شرح تحته،
-          # ويدوي Xtream/M3U فقط بلا Stalker/Server على tvOS.
           patch("                    Picker(\"Playlist Type\", selection: $sourceType) {\n"
                 "                        ForEach(LoginSourceType.allCases, id: \\.self) { type in\n",
                 "                    VStack(alignment: .leading, spacing: 12) {\n"
@@ -2923,8 +2729,6 @@ jobs:
           print("JULL QR first-run step applied")
           PYEOF_QR
 
-      # شاشة المزامنة الأولى على التلفاز: باركود بارز أولاً وبالعربية،
-      # بدل JULL Cloud / Don't Sync بالإنجليزية بلا باركود.
       - name: JULL barcode first on TV sync setup
         working-directory: lume
         run: |
@@ -2987,9 +2791,6 @@ jobs:
                       print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
                   s = s.replace(old, new)
               p.write_text(s)
-          # البرنامج الجاري الآن بلون مميز واضح: تعبئة زرقاء قوية وحدّ
-          # أزرق وشريط تقدم ظاهر دائماً ونقطة «الآن»، وخط الآن الأحمر
-          # داخل الخلية عند نسبة التقدم الحقيقية.
           patch_file("Lume/Views/LiveTV/EPG/EPGComponents.swift", [
               ("        return .primary.opacity(isLive ? 0.16 : 0.05)",
                "        return isLive ? EPGColors.live.opacity(0.32) : .primary.opacity(0.05)"),
@@ -3010,7 +2811,6 @@ jobs:
                "            }\n"
                "            .clipShape(shape)"),
           ])
-          # قناة الصورة الحالية لذاكرة إزاحة زوج (صورة + معلّق).
           patch_file("Lume/Views/Player/FullScreenPlayerView.swift", [
               ("                    CommentatorOverlay()",
                "                    CommentatorOverlay(pictureKey: activeMedia.id)"),
@@ -3030,8 +2830,6 @@ jobs:
                       print(f"ANCHOR FAIL {path} count={s.count(old)}: {old[:70]!r}"); sys.exit(1)
                   s = s.replace(old, new)
               p.write_text(s)
-          # عدد الأصوات الحقيقي من MDBList (حقل votes) يُحفظ مع التقييم
-          # ويظهر تحته مثل Chillio؛ غيابه يعني لا رقم مخترعاً.
           patch_file("Lume/Models/ExternalRating.swift", [
               ("    let value: String\n",
                "    let value: String\n    /// Real vote count from MDBList, when supplied.\n    var votes: Int? = nil\n"),
@@ -3042,7 +2840,6 @@ jobs:
               ("    let value: Double?\n}",
                "    let value: Double?\n    let votes: Int?\n}"),
           ])
-          # أيقونات أكبر بروح Chillio وعدد الأصوات تحت الاسم.
           patch_file("Lume/Views/Components/Detail/ExternalRatingsView.swift", [
               ("JULLRatingBrandBadge(rating: rating)",
                "JULLRatingBrandBadge(rating: rating, scale: 1.5)"),
@@ -3055,14 +2852,12 @@ jobs:
               ("                                Text(rating.source.displayName)\n                                    .font(.system(size: 20))\n                                    .foregroundStyle(.white.opacity(0.6))",
                "                                Text(rating.source.displayName)\n                                    .font(.system(size: 20))\n                                    .foregroundStyle(.white.opacity(0.6))\n                                if let votes = rating.jullVotesLabel {\n                                    Text(votes)\n                                        .font(.system(size: 20))\n                                        .foregroundStyle(.white.opacity(0.6))\n                                }"),
           ])
-          # زر ثانوي بنص اختياري لزر «مشاهَد» تحت التشغيل.
           patch_file("Lume/Views/TV/TVDetailButtons.swift", [
               ("        let systemImage: String\n        var action: () -> Void",
                "        let systemImage: String\n        var showsTitle: Bool = false\n        var action: () -> Void"),
               ("                Image(systemName: systemImage)\n                    .symbolReplaceTransition(value: systemImage)\n                    .font(.system(size: 30, weight: .semibold))",
                "                HStack(spacing: 12) {\n                    Image(systemName: systemImage)\n                        .symbolReplaceTransition(value: systemImage)\n                    if showsTitle { Text(title) }\n                }\n                .font(.system(size: 30, weight: .semibold))"),
           ])
-          # ترتيب التشغيل تلفازياً: تشغيل/متابعة بارز، مفضلة بجانبه، مشاهَد تحته.
           patch_file("Lume/Views/TV/TVMovieDetailView.swift", [
               ("""                TVPlayButton(
                               title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",
@@ -3160,7 +2955,6 @@ jobs:
                               sourceSwitcher
                           }"""),
           ])
-          # ترتيب التشغيل على الآيفون بنفس الروح.
           patch_file("Lume/Views/Movies/MovieDetailView.swift", [
               ('        return PrimaryPlayButton(\n            title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",\n            isEnabled: isPlayable,\n            chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },\n            action: { startPlayback() }\n        )\n        .missingPlaylistNotice(!isPlayable)',
                '        return VStack(spacing: 12) {\n            HStack(spacing: 12) {\n                PrimaryPlayButton(\n                    title: (groupState.lastWatched?.watchProgress ?? 0) > 1 ? "Resume" : "Play",\n                    isEnabled: isPlayable,\n                    chooseSource: sourceOptions.isEmpty ? nil : { startPlayback(forcePicker: true) },\n                    action: { startPlayback() }\n                )\n                .missingPlaylistNotice(!isPlayable)\n                Button { toggleFavorite() } label: {\n                    Image(systemName: groupState.isFavorite ? "heart.fill" : "heart")\n                        .font(.headline)\n                        .frame(width: 52, height: 52)\n                }\n                .buttonStyle(.bordered)\n                .accessibilityLabel(groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites")\n            }\n            Button { toggleWatched() } label: {\n                Label(groupState.isWatched ? "Mark as Unwatched" : "Mark as Watched",\n                      systemImage: groupState.isWatched ? "checkmark.circle.fill" : "checkmark.circle")\n                    .frame(maxWidth: .infinity)\n            }\n            .buttonStyle(.bordered)\n            .controlSize(.large)\n        }'),
@@ -3172,8 +2966,6 @@ jobs:
           print("JULL Chillio ratings votes + play arrangement step applied")
           PYEOF_CHILLIO
 
-      # وسوم الأفلام والمسلسلات بهوية JULL وبالعربية: جاهزة وجديدة،
-      # اختيار متعدد، ضغطة مطولة، حفظ محلي وتصفية حسب الوسم.
       - name: JULL movie and series tags
         working-directory: lume
         run: |
@@ -3192,7 +2984,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # قائمة الضغطة المطولة تحمل «الوسوم…» مع بقية الإجراءات.
           menu = pathlib.Path("Lume/Views/Components/Cards/MediaFavoriteMenu.swift")
           s = menu.read_text()
           start = s.index("    func mediaFavoriteMenu(")
@@ -3222,7 +3013,6 @@ jobs:
 
           generic_key = ("tagKey: { (key: \"\\(item is Movie ? \"movie\" : \"series\"):\\(item.id)\", "
                          "title: (item as? Movie)?.name ?? (item as? Series)?.name ?? \"\") }")
-          # شبكات التصنيفات وصفوف المعاينة.
           patch("Lume/Views/Components/Library/CategoryContentGrid.swift",
                 "                            isFavorite: { favoriteMenu?.isFavorite(item) ?? item.isFavorite },\n"
                 "                            onToggleFavorite: { toggleFavorite(item) }\n",
@@ -3239,12 +3029,10 @@ jobs:
                 "                            onRemoveFromRecents: removeAction.map { action in { action(item) } }\n",
                 "                            onRemoveFromRecents: removeAction.map { action in { action(item) } },\n"
                 f"                            {generic_key}\n")
-          # صفوف الرئيسية.
           patch("Lume/Views/Home/HomeRows.swift",
                 "                onVote: voteAction\n",
                 "                onVote: voteAction,\n"
                 "                tagKey: { (key: item.id.hasPrefix(\"movie-\") ? \"movie:\\(item.id.dropFirst(6))\" : \"series:\\(item.id.dropFirst(7))\", title: item.title) }\n")
-          # البحث.
           patch("Lume/Views/SearchView.swift",
                                         "                                        onToggleFavorite: { toggleFavorite(movie) }\n",
                                         "                                        onToggleFavorite: { toggleFavorite(movie) },\n"
@@ -3254,7 +3042,6 @@ jobs:
                                         "                                        onToggleFavorite: { toggleFavorite(series) },\n"
                                         "                                        tagKey: { (key: \"series:\\(series.id)\", title: series.name) }\n")
 
-          # صف الوسوم تحت أزرار التشغيل في شاشات التفاصيل الأربع.
           patch("Lume/Views/TV/TVMovieDetailView.swift",
                 "                    showsTitle: true,\n"
                 "                    action: toggleWatched\n"
@@ -3292,8 +3079,6 @@ jobs:
           print("JULL tags step applied")
           PYEOF_TAGS
 
-      # تركيز الريموت في القنوات والدليل: نزول وصعود سلس قناة قناة بلا
-      # قفز للخلف أو عودة مفاجئة لصف فوق عند آخر القائمة أو التمرير الطويل.
       - name: JULL smooth channel focus up and down
         working-directory: lume
         run: |
@@ -3306,10 +3091,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # 1) قائمة التصنيفات: التمرير الطويل/السريع يمر بالتركيز عبر nil
-          # أو مؤشر التمرير السريع، فكان الرجوع لصف يُقرأ دخولاً جديداً
-          # ويُقفز بالتركيز إلى الصف المختار فوق. أي عودة خلال ثوانٍ من
-          # آخر تركيز داخل القائمة استمرارٌ للحركة نفسها لا دخول جديد.
           rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
           patch(rail,
                 "        @State private var exitCheck: Task<Void, Never>?\n",
@@ -3330,8 +3111,6 @@ jobs:
                 "            }\n"
                 "            if !railOwnsFocus, !continuation, !masksFocus, let selectedID, newValue != selectedID {\n")
 
-          # 2) قائمة القنوات: تحميل الصفحة التالية قبل بلوغ آخر صف مرئي
-          # باثني عشر صفاً، فلا يقف التركيز على حافة تُبنى تحته الصفوف.
           channels = "Lume/Views/LiveTV/LiveTVTVComponents.swift"
           patch(channels,
                 "                        ForEach(visible) { stream in\n",
@@ -3340,8 +3119,6 @@ jobs:
                 "                                if stream.id == visible.last?.id, visibleCount < channels.count {\n",
                 "                                if index >= visible.count - 12, visibleCount < channels.count {\n")
 
-          # 3) الدليل: كل ضغطة تُحفظ في طابور وتُنفذ بالترتيب قناة قناة،
-          # فلا تضيع ضغطة سريعة ولا تتقدم أخرى عليها.
           strip = "Lume/Views/LiveTV/EPG/EPGFocusStrip.swift"
           patch(strip,
                 "            private var moveConsumed = false\n",
@@ -3374,9 +3151,6 @@ jobs:
                 "                }\n"
                 "                return false\n")
 
-          # 4) تمرير الدليل يُحسب من آخر هدف مطلوب (mirror) لا من الإزاحة
-          # المقاسة أثناء الحركة، فلا يرجع الهدف للخلف عند الضغط المتتابع،
-          # ولا يُعاد إطلاق تمرير لنفس الهدف فيقطع حركته.
           scroller = "Lume/Views/LiveTV/EPG/EPGGridScroller.swift"
           patch(scroller,
                 "            target.y = rowScrollTarget(rowIndex, currentY: target.y)\n"
@@ -3401,11 +3175,6 @@ jobs:
           print("JULL smooth channel focus step applied")
           PYEOF_FOCUS
 
-      # زر المعلّق على الآيفون داخل شريط تحكم المشغّل السفلي مثل
-      # Apple TV (يختفي مع الشريط)، ومدخل «ترتيب المجلدات» مباشر
-      # في الأفلام والمسلسلات والقنوات يفتح إدارة المحتوى على
-      # النوع الصحيح: نقل بالريموت على tvOS وسحب على الآيفون،
-      # حفظ customOrder يصمد بعد المزامنة، وإعادة للأصلي موجودة.
       - name: JULL iPhone commentator in control bar and arrange folders entry
         working-directory: lume
         run: |
@@ -3419,7 +3188,6 @@ jobs:
                   s = s.replace(old, new)
               p.write_text(s); print(f"patched {path}")
 
-          # --- زر المعلّق في شريط تحكم الآيفون السفلي (المحركات الأربعة) ---
           button_def = (
               '        /// زر المعلّق داخل شريط التحكم السفلي مثل Apple TV:\n'
               '        /// يختفي مع الشريط ويظهر منه، لا ثابتاً فوق البث.\n'
@@ -3456,7 +3224,6 @@ jobs:
                    button_def + "        private var favoriteButton: some View {\n"),
               ])
 
-          # --- ترتيب المجلدات: فتح إدارة المحتوى على النوع الصحيح ---
           patch("Lume/Views/Settings/ContentManagementView.swift", [
               ("    @State private var selectedType: CategoryType = .live\n",
                "    @State private var selectedType: CategoryType\n\n"
@@ -3509,9 +3276,6 @@ jobs:
           print("JULL iPhone commentator bar + arrange folders applied")
           PYEOF_ARRANGE
 
-      # عناصر تحكم مشغّل الآيفون الأفقي كانت مرتفعة فوق منتصف
-      # الشاشة: أزرار التشغيل تثبت قرب الشريط السفلي بفاصل ثابت
-      # بدل فاصل مرن يدفعها للأعلى، في المحركات الأربعة.
       - name: JULL iPhone player controls anchored low
         working-directory: lume
         run: |
@@ -3541,7 +3305,6 @@ jobs:
               print(f"patched {name}: controls anchored low on iOS")
           PYEOF_LOWCTRL
 
-      # صيغة #EXTGR: النادرة عند بعض المزودين بجانب #EXTGRP: القياسية
       - name: JULL EXTGR group directive in M3U parser
         working-directory: lume
         run: |
@@ -3557,10 +3320,6 @@ jobs:
           print("JULL EXTGR directive applied")
           PYEOF_EXTGR
 
-      # قوائم مفضلة متعددة لقنوات البث بهوية JULL: إنشاء واقتراحات
-      # جاهزة وإضافة بضغطة مطولة وتحرير/إعادة تسمية/حذف/ترتيب
-      # وتصفح، وإعادة تسمية مجلدات القنوات، حفظ محلي يصمد بعد
-      # المزامنة على الآيفون وApple TV.
       - name: JULL live favorite lists and folder rename
         working-directory: lume
         run: |
@@ -3580,7 +3339,6 @@ jobs:
                   s = s.replace(old, new)
               p.write_text(s); print(f"patched {path}")
 
-          # الضغطة المطولة على قناة بث تحمل «قوائم المفضلة…».
           patch("Lume/Views/LiveTV/LiveChannelMenu.swift", [
               ("    ) -> some View {\n"
                "        contextMenu {\n"
@@ -3608,7 +3366,6 @@ jobs:
                "    }\n"),
           ])
 
-          # اسم المجلد الذي اختاره المستخدم يظهر في سكة القنوات.
           patch("Lume/Views/LiveTV/LiveTVSection.swift", [
               ("        case let .category(category): Text(category.name)\n",
                "        case let .category(category):\n"
@@ -3620,7 +3377,6 @@ jobs:
                "                forCategoryID: category.id, fallback: category.name)\n"),
           ])
 
-          # مدخل «قوائم المفضلة» في شريط القنوات بجانب ترتيب المجلدات.
           patch("Lume/Views/Components/Library/LibraryToolbar.swift", [
               ("    @State private var showingArrange = false\n",
                "    @State private var showingArrange = false\n"
@@ -3647,8 +3403,6 @@ jobs:
                "            }\n"
                "            .sheet(isPresented: $showingArrange) {\n"),
           ])
-          # عارض ورقة منتقي القوائم الوحيد على جذر التطبيق، بدل
-          # ورقة لكل خلية قناة تعيد رسم الدليل الضخم فتعلّق.
           patch("Lume/LumeApp.swift", [
               ("            ContentView()\n"
                "                .environment(TraktService.shared)\n",
@@ -3656,8 +3410,6 @@ jobs:
                "                .modifier(JULLFavoriteListPickerPresenter())\n"
                "                .environment(TraktService.shared)\n"),
           ])
-          # حوار إجراءات قناة الدليل (ضغطة مطولة على Apple TV) يحمل
-          # «قوائم المفضلة…» أيضاً، وإجراء وصول مماثل.
           patch("Lume/Views/LiveTV/EPG/EPGGridScroller.swift", [
               ("                FavoriteMenuItems.startMultiView { onStartMultiView(row.stream) }\n",
                "                FavoriteMenuItems.startMultiView { onStartMultiView(row.stream) }\n"
@@ -3685,13 +3437,6 @@ jobs:
           print("JULL favorite lists step applied")
           PYEOF_FAVLISTS
 
-      # شاشة إدارة المحتوى على Apple TV كانت تنهار ويصعب تحركها مع
-      # مكتبة ضخمة: جلب كل التصنيفات بلا قيد، حساب مصفوفة ترتيب
-      # كاملة مع كل حركة تركيز، ورسم آلاف الصفوف بأربعة أهداف
-      # تركيز لكل صف. الإصلاح: جلب مقيد بالنوع وقائمة التشغيل،
-      # نافذة رسم محدودة تتوسع قبل بلوغ التركيز آخرها، إلغاء
-      # حساب الترتيب الكامل، كتابة المتغير فقط في الإجراءات
-      # الجماعية، وتعريب الشاشة.
       - name: JULL content management tvOS crash and focus fix
         working-directory: lume
         run: |
@@ -3705,7 +3450,6 @@ jobs:
                   s = s.replace(old, new)
               p.write_text(s); print(f"patched {path}")
 
-          # --- جلب مقيد بدل @Query لكل التصنيفات ---
           patch("Lume/Views/Settings/ContentManagementView.swift", [
               ("    @Query private var playlists: [Playlist]\n",
                "    @Query private var playlists: [Playlist]\n    @Environment(\\.modelContext) private var modelContext\n"),
@@ -3736,7 +3480,6 @@ jobs:
                '            if categories.isEmpty {\n                Text("لا شيء لإدارته بعد. زامن قائمة التشغيل أولاً.")\n'),
           ])
 
-          # --- نافذة رسم محدودة + إلغاء حساب الترتيب الكامل ---
           patch("Lume/Views/Settings/TVReorderableContentList.swift", [
               ("        @State private var working: [Item]?\n",
                "        @State private var working: [Item]?\n        @State private var visibleCount = 60\n"),
@@ -3754,7 +3497,6 @@ jobs:
               ('                                Text("Channels")\n', '                                Text("القنوات")\n'),
           ])
 
-          # --- كتابة المتغير فقط في الإجراءات الجماعية ---
           patch("Lume/Models/ContentOrganizing.swift", [
               ("        for item in items {\n            item.customOrder = nil\n        }\n",
                "        for item in items where item.customOrder != nil {\n            item.customOrder = nil\n        }\n"),
@@ -3766,7 +3508,6 @@ jobs:
                "        for (index, item) in arranged.enumerated() where item[keyPath: keyPath] != index {\n            item[keyPath: keyPath] = index\n        }\n"),
           ])
 
-          # --- تعريب أزرار الإجراءات وأنواع التصنيف ---
           patch("Lume/Views/Settings/ContentBulkActions.swift", [
               ('                Button("Show All", action: showAll)\n                Button("Hide All", action: hideAll)\n                Button("Reset", action: reset)\n',
                '                Button("إظهار الكل", action: showAll)\n                Button("إخفاء الكل", action: hideAll)\n                Button("إعادة تعيين", action: reset)\n'),
@@ -3778,16 +3519,6 @@ jobs:
           print("JULL content management crash/focus fix applied")
           PYEOF_CONTENT
 
-      # بطاقة «الحلقة التالية» أصغر وأعلى حتى لا تغطي الترجمة (طلب عبدالرحمن
-      # 2026-12-21 بصورة من تلفازه: البطاقة البيضاء عريضة وتغطي سطر الترجمة).
-      # tvOS فقط أصلاً (iOS عنده زر في صف التحكم)، وكل المحركات تمر عبر
-      # PlayerEpisodeOverlays فتصلها كلها. لا تغيير مشغّل ولا تركيز ولا عدّ
-      # تنازلي ولا تشغيل تلقائي: أبعاد وموضع فقط.
-      # قبل: عرض 460، ارتفاع 76، أسفل 60، يمين 80، خط 24/19، أيقونة 26.
-      # بعد: عرض 320، ارتفاع 58، أسفل 190، يمين 64، خط 21/17، أيقونة 20.
-      # الترجمة القياسية tvOS ‏58pt بحشوة سفلية 40: سطر ينتهي نحو 110 من
-      # الأسفل وسطران نحو 180، فحافة البطاقة السفلية عند 190 (نحو 188 مع
-      # تكبير التركيز 1.06) فوقهما.
       - name: JULL compact Next Episode card clear of subtitles
         working-directory: lume
         run: |
@@ -3801,8 +3532,6 @@ jobs:
                       sys.exit(1)
                   s = s.replace(old, new)
               p.write_text(s); print("patched", path)
-          # ارتفاع/زوايا قابلة للضبط في النمط المشترك، والافتراضي كما كان
-          # تماماً (76/14) فلا تتغير أزرار التفاصيل وغيرها.
           patch("Lume/Views/TV/TVDetailButtons.swift", [
               ("    struct TVGlassButtonStyle: ButtonStyle {\n"
                "        func makeBody(configuration: Configuration) -> some View {\n"
@@ -3831,7 +3560,6 @@ jobs:
               ("                        RoundedRectangle(cornerRadius: 14, style: .continuous)\n",
                "                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)\n"),
           ])
-          # البطاقة نفسها: أصغر بكل أبعادها وأعلى فوق سطر الترجمة.
           patch("Lume/Views/Player/PlayerNextUpOverlay.swift", [
               ("                HStack(spacing: 18) {\n"
                "                    Image(systemName: \"play.fill\")\n"
@@ -3866,13 +3594,6 @@ jobs:
           PYEOF_NEXTCARD
 
 
-      # حزمة المزامنة السهلة (اختيار عبدالرحمن 2026-12-21) فوق إصلاح
-      # بطاقة الحلقة التالية في نفس الرفعة، مع فحص إشعارات الآيفون:
-      # ذاكرة فرق زوج/عائلة قناة تُطبَّق تلقائياً مع بيان مصدرها،
-      # زر حدث واحد بلحظتين، حبوب ‎-120..+120 وضبط ‎±0.5، فرق آخر
-      # مباراة وتصفير بلا إعادة تشغيل عبثية. وإشعارات: مفوّض يعرض
-      # البنر والتطبيق في المقدمة، جدولة بفاصل مطلق، تحقق من
-      # التعليق عند النظام، وزر لا يختفي قبل البداية بأقل من ١٥د.
       - name: JULL easy sync bundle and iPhone match reminder fix
         working-directory: lume
         run: |
@@ -3933,14 +3654,6 @@ jobs:
           PYEOF_EASYSYNC
 
 
-      # صديق عبدالرحمن (مستخدم جديد) فتح البث المباشر فوجد فئات بلا
-      # قنوات: الاختيار الأول كان أول فئة حرفياً ولو فارغة، وبوابة أول
-      # استيراد لا تغطي المزامنة المنتظرة أو الفاشلة أو M3U. الآن يُختار
-      # أول قسم فيه قنوات فعلاً (فحص LIMIT 1 مفهرس، سقف 80 فئة)، ويُعاد
-      # الاختيار عند اكتمال المزامنة إن بقي المختار فارغاً ولم يختره
-      # المستخدم بنفسه، وأثناء أول استيراد تظهر حالة المزامنة الصادقة
-      # بدل هياكل فئات فارغة. وعمود الفئات أوسع (340←420) مع تصغير
-      # خط تدريجي حتى لا تُقص أسماء الفئات الطويلة.
       - name: JULL first non-empty live category and wider rail
         working-directory: lume
         run: |
@@ -3952,7 +3665,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # 1) بوابة أول استيراد: جارٍ أو منتظر أو فشل، Xtream وM3U معاً
           queue = "Lume/Services/Sync/AutoSyncQueue.swift"
           patch(queue,
                 "    func isFirstImportAwaiting(_ step: SyncStep, in scope: CatalogScope) -> Bool {\n"
@@ -3992,9 +3704,6 @@ jobs:
                 "        return false\n"
                 "    }\n")
 
-          # رسالة صادقة في لوحة القنوات أثناء أول استيراد، دون حبس
-          # التصفح (المزامنة في الخلفية قرار عبدالرحمن): الفئات تظهر
-          # والفراغ يقول إن القنوات في الطريق أو إن المزامنة فشلت.
           empty = "Lume/Views/LiveTV/LiveTVEmptyState.swift"
           patch(empty,
                 "struct LiveTVEmptyState: View {\n",
@@ -4050,7 +3759,6 @@ jobs:
 
           view = "Lume/Views/LiveTV/LiveTVView.swift"
 
-          # 2) اختيار أول قسم فيه قنوات، وإعادة اختيار عند اكتمال المزامنة
           patch(view,
                 "    @State private var fallbackSection: LiveTVSection?\n",
                 "    @State private var fallbackSection: LiveTVSection?\n"
@@ -4140,7 +3848,6 @@ jobs:
                 "        }\n"
                 "    }\n")
 
-          # 3) عمود فئات أوسع وخط يصغر تدريجياً بدل قص الأسماء
           rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
           patch(rail,
                 "        static let width: CGFloat = 340\n",
@@ -4162,16 +3869,6 @@ jobs:
           PYEOF_LIVECAT
 
 
-      # عبدالرحمن: تبديل الصوت داخل بث ثمانية متعدد المسارات أحياناً
-      # لا يعمل. AetherEngine الافتراضي يبدّل صوت البث بإعادة بناء
-      # الجلسة وفتح المصدر من جديد ما لم تحمل الجلسة حلقة حزم
-      # (AE#1100)، وJULL لم يطلب حلقة قط (dvrWindowSeconds فارغة)،
-      # فكل اختيار يعيد فتح اتصال المزود، واتصال محدود الجلسات أو
-      # رابط لمرة واحدة قد يرفض أو يرد بالمسار الافتراضي فيمر
-      # الاختيار صامتاً بلا أثر. الآن حلقة صغيرة 180 ثانية للمخرج
-      # الأساسي في البث ليتم التبديل داخل الجلسة دون إعادة فتح،
-      # وتحقق بعد خمس ثوانٍ يعيد إصدار الاختيار مرة واحدة إن بقي
-      # المحرك على مسار آخر.
       - name: JULL live audio track switch in place and verified
         working-directory: lume
         run: |
@@ -4183,7 +3880,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # 1) حلقة حزم صغيرة للبث الأساسي: التبديل داخل الجلسة
           bridge = "LumeAetherBridge/Sources/LumeAetherBridge/LumeAetherSession.swift"
           patch(bridge,
                 "    /// Fields the request does not carry keep the engine's defaults, and\n"
@@ -4215,7 +3911,6 @@ jobs:
                 "/// are absent here. `dvrWindowSeconds` is set in the bridge for a\n"
                 "/// primary live load only, as the ring an in-place audio switch needs.\n")
 
-          # 2) تحقق أن الاختيار وصل، وإعادة إصداره مرة واحدة إن لم يصل
           coord = "Lume/Views/Player/AetherEngineCoordinator.swift"
           patch(coord,
                 "        private var manualAudioTrackID: Int?\n",
@@ -4267,16 +3962,6 @@ jobs:
           PYEOF_AUDIOSWITCH
 
 
-      # عبدالرحمن: «هاذي في UHF ابيها في تطبيق JULL» — أقسام مثبّتة
-      # أعلى فئات البث: شاهدتها مؤخراً، أُضيفت مؤخراً، المفضلة.
-      # الفحص أولاً: المفضلة وشاهدتها مؤخراً موجودتان أصلاً مثبّتتين
-      # بأيقونات وترجمة عربية وفحص LIMIT 1، والدليل فيه الخط الزمني
-      # ومؤشر الآن ولون البرنامج الحي وشعارات القنوات. الفجوة الحقيقية
-      # «أُضيفت مؤخراً» وترتيب UHF والفاصل قبل فئات المزود.
-      # LiveStream.added تاريخ إضافة المزود المطبّع (Xtream) ويُفرز
-      # معجمياً أصلاً في مواضع أخرى؛ القسم أحدث 100 قناة، وفهرس
-      # (isHidden, added) حتى لا تُمسح 57 ألف قناة. القسم لا يظهر إلا
-      # إن وجد فحصه قناة ظاهرة، فاشتراك M3U بلا تواريخ إضافة لا يراه.
       - name: JULL live pinned recently added section
         working-directory: lume
         run: |
@@ -4289,7 +3974,6 @@ jobs:
               p.write_text(s.replace(old, new))
 
           sec = "Lume/Views/LiveTV/LiveTVSection.swift"
-          # 1) القسم الجديد في كل مفاتيح LiveTVSection
           patch(sec,
                 "    case favorites\n"
                 "    case recentlyWatched\n"
@@ -4321,7 +4005,6 @@ jobs:
           patch(sec,
                 "        case .favorites, .recentlyWatched: true\n",
                 "        case .favorites, .recentlyWatched, .recentlyAdded: true\n")
-          # 2) النطاق واستعلامه: أحدث 100 بتاريخ إضافة المزود
           patch(sec,
                 "    /// Recently watched channels in the active playlist, newest first.\n"
                 "    case recentlyWatched\n",
@@ -4365,7 +4048,6 @@ jobs:
                 "            [SortDescriptor(\\LiveStream.added, comparator: .lexical, order: .reverse),\n"
                 "             SortDescriptor(\\LiveStream.num)]\n"
                 "        }\n")
-          # 3) فحص وجود LIMIT 1 بنفس شكل فحصي المفضلة والمشاهدة
           patch(sec,
                 "    /// Wraps an existence predicate as a `LIMIT 1` fetch.",
                 "    /// The same probe for Recently Added: offered only when the\n"
@@ -4400,7 +4082,6 @@ jobs:
                 "            let matcher = CatalogScope.Matcher(catalogScope)\n",
                 "        case .favorites, .recentlyWatched, .recentlyAdded:\n"
                 "            let matcher = CatalogScope.Matcher(catalogScope)\n")
-          # 4) ترتيب UHF: شاهدتها، أُضيفت، المفضلة
           patch(sec,
                 "    @Query private var recentProbe: [LiveStream]\n",
                 "    @Query private var recentProbe: [LiveStream]\n"
@@ -4422,7 +4103,6 @@ jobs:
                 "        if !addedProbe.isEmpty { pinned.append(.recentlyAdded) }\n"
                 "        if showsFavorites, !favoriteProbe.isEmpty { pinned.append(.favorites) }\n")
 
-          # 5) التنقل داخل المشغّل يبقى داخل قائمة القسم نفسه
           nav = "Lume/Services/Player/LiveChannelNavigator.swift"
           patch(nav,
                 "        case .favorites, .recentlyWatched:\n"
@@ -4494,14 +4174,12 @@ jobs:
                 "            page, scope: .recentlyWatched, catalogScope: catalogScope, restriction: restriction\n",
                 "            page, scope: scope, catalogScope: catalogScope, restriction: restriction\n")
 
-          # 6) اختيار أول قسم غير فارغ يعرف القسم الجديد
           patch("Lume/Views/LiveTV/LiveTVView.swift",
                 "        case .favorites, .recentlyWatched:\n"
                 "            // Offered only when their probes found a visible channel.\n",
                 "        case .favorites, .recentlyWatched, .recentlyAdded:\n"
                 "            // Offered only when their probes found a visible channel.\n")
 
-          # 7) فهرس (isHidden, added): بحث لا مسح لعشرات آلاف القنوات
           patch("Lume/Models/LiveStream.swift",
                 "        [\\.isHidden, \\.lastWatchedDate],\n"
                 "        [\\.normalizedName]\n"
@@ -4511,7 +4189,6 @@ jobs:
                 "        [\\.normalizedName]\n"
                 "    )\n")
 
-          # 8) فاصل هادئ بين الأقسام المثبّتة وفئات المزود في عمود التلفاز
           rail = "Lume/Views/Components/Navigation/TVSidebarRail.swift"
           patch(rail,
                 "        var iconAccessibilityLabel: Text?\n",
@@ -4558,18 +4235,6 @@ jobs:
           PYEOF_PINNED
 
 
-      # عبدالرحمن بصورة UHF ثانية: «انظر» ثم «ابغاها نفس هاذي» —
-      # دليل EPG ملء الشاشة بكتل برامج ملوّنة متنوعة وبلاطات شعارات
-      # ملوّنة واسم قناة ووقت بدء داخل الكتلة. الفحص أولاً: المسطرة
-      # نصف ساعة وحبة وخط الآن وعمود القنوات الثابت والعرض المتناسب
-      # مع المدة ولون حي أزرق وشريط تقدم وخط أحمر موجودة أصلاً؛
-      # الكتل غير الحية رمادية شفافة والعنوان والمدى فقط. الفجوة:
-      # ألوان هادئة متنوعة ثابتة لكل قناة/برنامج (بصمة FNV على
-      # اسم القناة ومعرّف البرنامج، بلا كاش ولا حساب ثقيل، والصفوف
-      # محققة في نافذة العرض أصلاً)، اسم القناة ووقت البدء أعلى
-      # الكتلة متى اتسعت، بلاطة شعار وخلية قناة ملوّنة بلون القناة،
-      # والحي أفتح بحد أبيض وشريط تقدم فيبقى أوضح. الفجوات بلا EPG
-      # تبقى رمادية صادقة. لا تغيير مشغّل/معلّق ولا تركيز ولا ضغط.
       - name: JULL coloured EPG guide blocks
         working-directory: lume
         run: |
@@ -4582,7 +4247,6 @@ jobs:
               p.write_text(s.replace(old, new))
 
           comp = "Lume/Views/LiveTV/EPG/EPGComponents.swift"
-          # 1) لوحة ألوان هادئة وبصمة ثابتة
           patch(comp,
                 "    static let onAccent = Color(.sRGB, red: 6 / 255, green: 18 / 255, blue: 31 / 255)\n",
                 "    static let onAccent = Color(.sRGB, red: 6 / 255, green: 18 / 255, blue: 31 / 255)\n"
@@ -4619,7 +4283,6 @@ jobs:
                 "    static func channelColor(name: String) -> Color {\n"
                 "        Color(hue: blockHues[stableIndex(name)], saturation: 0.52, brightness: 0.40)\n"
                 "    }\n")
-          # 2) اسم القناة يصل الكتلة
           patch(comp,
                 "    var isFocused = false\n"
                 "    var canReplay = false\n",
@@ -4627,7 +4290,6 @@ jobs:
                 "    var canReplay = false\n"
                 "    /// Shown with the start time at the top of a wide block.\n"
                 "    var channelName = \"\"\n")
-          # 3) تسميات الكتلة: اسم قناة ووقت بدء أعلى، عنوان بارز
           patch(comp,
                 "    private var labels: some View {\n"
                 "        VStack(alignment: .leading, spacing: 2) {\n"
@@ -4702,7 +4364,6 @@ jobs:
                 "    private var showsStartLine: Bool {\n"
                 "        !cell.isGap && cell.width >= 120\n"
                 "    }\n")
-          # 4) تعبئة ملوّنة وحدّ وشريط تقدم أبيض على الحي
           patch(comp,
                 "        if isFocused {\n"
                 "            return .primary.opacity(0.28)\n"
@@ -4725,7 +4386,6 @@ jobs:
                 "            fill: EPGColors.cardText,\n",
                 "            track: isCard ? EPGColors.cardText.opacity(0.14) : .white.opacity(0.28),\n"
                 "            fill: isCard ? EPGColors.cardText : .white,\n")
-          # 5) زر البرنامج يمرر اسم القناة
           patch(comp,
                 "        var canReplay = false\n"
                 "\n"
@@ -4771,7 +4431,6 @@ jobs:
                 "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: canReplay)\n",
                 "                EPGProgramBlock(cell: cell, metrics: metrics, now: now, canReplay: canReplay, channelName: row.channel.name)\n")
 
-          # 6) عمود القنوات: بلاطة شعار وخلية بلون القناة الثابت
           chrome = "Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift"
           patch(chrome,
                 "        case .hub: EPGColors.cardFill\n"
@@ -4804,18 +4463,6 @@ jobs:
           PYEOF_GUIDE
 
 
-      # عبدالرحمن: «ابغاها نفس هاذي بنفس الترتيب» — لوحة FAVORITES
-      # LISTS جانبية فوق الدليل: None محددة، Create a new list، ثم
-      # SUGGESTIONS: News وSports وEntertainment وMovies وLifestyle
-      # وKids/Family بأيقونات ودائرة اختيار وصفوف عريضة مستديرة
-      # وتركيز أبيض. المنطق موجود أصلاً (128/138: إنشاء واقتراحات
-      # عربية وإضافة لقائمة أو أكثر وتحرير/إعادة تسمية/حذف/ترتيب)؛
-      # هنا العرض والترتيب فقط بهوية JULL العربية RTL: «لا شيء»
-      # أولاً (يخرج القناة من كل القوائم)، «إنشاء قائمة جديدة»
-      # يفتح حقل الاسم، قوائم المستخدم غير المقترحة، ثم «اقتراحات»
-      # بالستة بترتيبها وأيقوناتها ودائرة تعكس العضوية الفعلية.
-      # اللوحة جانبية فوق الدليل، الخلفية معطّلة فتحبس الريموت ولا
-      # تتغير قناة الخلفية، وMenu يغلقها، وكلها داخل حدود الشاشة.
       - name: JULL favourites lists side panel UHF order
         working-directory: lume
         run: |
@@ -4828,7 +4475,6 @@ jobs:
               p.write_text(s.replace(old, new))
 
           fav = "Lume/Views/LiveTV/JULLFavoriteLists.swift"
-          # «لا شيء»: إخراج القناة من كل القوائم دفعة واحدة
           patch(fav,
                 "    func removeChannel(_ channelID: String, from listID: String) {\n"
                 "        guard let index = lists.firstIndex(where: { $0.id == listID }) else { return }\n"
@@ -5139,15 +4785,6 @@ jobs:
           PYEOF_FAV
 
 
-      # عبدالرحمن: «احرص على سجل» — الحفاظ على سجل المشاهدة دقيقاً
-      # محفوظاً بترتيب الأحدث أولاً. الفحص: المزامنة تحدّث الصفوف في
-      # مكانها فلا تمسح lastWatchedDate، والتسجيل من المشغّل الكامل
-      # فقط لا من تركيز أو معاينة دليل، والقسم مرتب بالأحدث. تهديدان
-      # حقيقيان: لمسات قنوات التنقل المعلّقة تعيش في الذاكرة فقط
-      # فتضيع إن قُتل التطبيق قبل الإغلاق، وشرط progress>0 قد يسقط
-      # الحفظ الأخير إن كانت ساعة البث صفراً فتضيع اللمسات معه.
-      # الإصلاح: اللمسات المعلّقة تُحفظ على القرص فوراً وتُستعاد عند
-      # الإقلاع وتُمسح بعد كتابتها، والبث يتجاوز شرط التقدم.
       - name: JULL watch history held touches survive kill
         working-directory: lume
         run: |
@@ -5211,11 +4848,6 @@ jobs:
           PYEOF_HISTORY
 
 
-      # بناء 144: نجح tvOS ونُشر، وفشل تجميع iOS على ثلاث واجهات
-      # tvOS فقط في لوحة قوائم المفضلة الجديدة (onExitCommand و
-      # focusScope وprefersDefaultFocus)، ومع ذلك عمل التغليف والنشر
-      # بشرط !cancelled فنُشر IPA آيفون ناقص بلا تنفيذي. الحارس هنا
-      # للتلفاز فقط؛ الآيفون يبقي اللوحة والضغط خارجها وزر الإغلاق.
       - name: JULL favourites panel tvOS-only focus guards
         working-directory: lume
         run: |
@@ -5248,7 +4880,6 @@ jobs:
           print("JULL favourites panel tvOS-only guards applied")
           PYEOF_GUARD
 
-      # لغة Claude المعتمدة: عمود فئات مسطح 440 بلا زجاج، أسماء بسطرين بلا قص ولا تصغير، شارات جودة منفصلة بحد اثنتين، تركيز أبيض صريح، شريطان ذهبيان، تعريب سطح البث. لا مشغّل ولا قائمة معلّق.
       - name: JULL Claude design live browse and twin bar
         working-directory: lume
         run: |
@@ -5261,7 +4892,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:80]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # --- New design tokens / twin bar / badges / cleaned name ---
           (ROOT/'Lume/Views/LiveTV/JULLDesignTokens.swift').write_text('''//
           //  JULLDesignTokens.swift
           //  Lume
@@ -5360,7 +4990,6 @@ jobs:
           }
           ''')
 
-          # --- Rail: flat, 440, two-line names, white focus, champagne selected edge ---
           rail = 'Lume/Views/Components/Navigation/TVSidebarRail.swift'
           patch(rail, '        static let width: CGFloat = 420\n',
                 '        static let width: CGFloat = 440\n')
@@ -5443,7 +5072,6 @@ jobs:
           print('rail ok')
 
           tv = 'Lume/Views/LiveTV/LiveTVTVComponents.swift'
-          # Arabic clear-recently-watched
           patch(tv, '            .alert("Clear Recently Watched", isPresented: $confirmingClear) {\n'
                     '                Button("Clear", role: .destructive) { clearRecentlyWatched() }\n'
                     '                Button("Cancel", role: .cancel) {}\n'
@@ -5459,7 +5087,6 @@ jobs:
           patch(tv, '                Label("Clear Recently Watched", systemImage: "trash")\n',
                 '                Label("مسح شاهدتها مؤخراً", systemImage: "trash")\n')
 
-          # Channel row: cleaned two-line name + badges
           patch(tv,
                 '                    VStack(alignment: .leading, spacing: 6) {\n'
                 '                        Text(stream.name)\n'
@@ -5508,7 +5135,6 @@ jobs:
                 '                            .font(.system(size: 23, weight: .semibold))\n'
                 '                            .foregroundStyle(secondaryColor)\n'
                 '                        }\n')
-          # Row surface + white focus + chevron RTL
           patch(tv,
                 '                    Image(systemName: "chevron.forward")\n',
                 '                    Image(systemName: "chevron.left")\n')
@@ -5525,7 +5151,6 @@ jobs:
                     '            .focused($isFocused)\n',
                 '            .buttonStyle(TVCardButtonStyle(focusScale: 1.02))\n'
                 '            .focused($isFocused)\n')
-          # Logo landscape tile
           patch(tv, '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 84) { phase in\n',
                 '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 128) { phase in\n')
           patch(tv, '            .frame(width: 84, height: 84)\n'
@@ -5533,7 +5158,6 @@ jobs:
                 '            .frame(width: 128, height: 72)\n'
                 '            .background(isFocused ? JULLDesign.surfaceRaised : JULLDesign.surfaceRaised.opacity(0.6))\n'
                 '            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))\n')
-          # Focus-aware text colors
           patch(tv,
                 '        private var primaryColor: Color {\n'
                 '            .white\n'
@@ -5557,7 +5181,6 @@ jobs:
                 '        private var tertiaryColor: Color {\n'
                 '            isFocused ? JULLDesign.inkSecondary.opacity(0.75) : JULLDesign.textTertiary\n'
                 '        }\n')
-          # Arabic select-category + twin bar header over rail
           patch(tv,
                 '                ContentUnavailableView(\n'
                 '                    "Select a Category",\n'
@@ -5586,7 +5209,6 @@ jobs:
                 '                    }\n'
                 '                    .padding(.horizontal, 18)\n'
                 '                    TVCategoryRail(\n')
-          # close the VStack: recordings entry block ends the rail call
           patch(tv,
                 '                    recordings: recordingsEntry\n'
                 '                )\n',
@@ -5748,7 +5370,6 @@ jobs:
           print('ios + arabic ok')
           PYEOF_CLAUDEDESIGN
 
-      # القنوات أولاً قبل الأفلام والمسلسلات حتى يفتح التصفح مبكراً، ونسبة موزونة بثقل كل مرحلة.
       - name: JULL channels sync first with honest percentage
         working-directory: lume
         run: |
@@ -5762,7 +5383,6 @@ jobs:
               p.write_text(s.replace(old, new))
 
           mgr = 'Lume/Services/Sync/ContentSyncManager.swift'
-          # Channels first: browsing opens while movies/series still import.
           patch(mgr,
                 '        // Serialized and spaced apart on purpose — see\n'
                 '        // `spaceContentPhaseRequests` for the connection-cap reason.\n'
@@ -5787,7 +5407,6 @@ jobs:
                 '        try await syncMovies(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n'
                 '        try await spaceContentPhaseRequests()\n'
                 '        try await syncSeries(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n')
-          # Live categories first too.
           patch(mgr,
                 '    func syncAllCategories(for playlist: Playlist, playlistId: UUID, progress: SyncProgress? = nil, full _: Bool = false) async throws {\n'
                 '        Logger.database.info("Starting VOD category sync")\n'
@@ -5833,7 +5452,6 @@ jobs:
                 '        .authenticating, .liveCategories, .movieCategories, .seriesCategories,\n'
                 '        .liveStreams, .movies, .series\n'
                 '    ]\n')
-          # Honest weighted overall fraction.
           patch(prog,
                 '    /// Overall fraction across all steps, useful for a top-level bar.\n'
                 '    var overallFraction: Double {\n'
@@ -5872,7 +5490,6 @@ jobs:
                 '\n'
                 '    var systemImage: String {\n')
 
-          # Stalker full catalog: channels before the VOD walk too.
           stalk = 'Lume/Services/Sync/ContentSyncManager+Stalker.swift'
           patch(stalk,
                 '        if full {\n'
@@ -5893,7 +5510,6 @@ jobs:
           print('sync ok')
           PYEOF_CHANNFIRST
 
-      # انتقال تلقائي لنسخة قناة شقيقة عند فشل كل المحركات فقط، كسول وبحد ثلاث نسخ، بلا فحص قبلي وبلا لمس جلسة المعلّق.
       - name: JULL live sibling failover on terminal failure
         working-directory: lume
         run: |
@@ -5907,7 +5523,6 @@ jobs:
               p.write_text(s.replace(old, new))
 
           host = 'Lume/Views/Player/FullScreenPlayerView.swift'
-          # State: tried siblings + terminal-failure surface.
           patch(host, '    @State var engineAttempt = 0\n',
                 '    @State var engineAttempt = 0\n'
                 '    /// Live sibling copies already tried after a terminal startup\n'
@@ -5918,10 +5533,8 @@ jobs:
                 '    /// live channel: show the error surface with retry instead of\n'
                 '    /// the last engine spinning silently.\n'
                 '    @State var liveStreamFailed = false\n')
-          # Restriction readable from the Sources extension.
           patch(host, '    @Environment(\\.contentRestriction) private var contentRestriction\n',
                 '    @Environment(\\.contentRestriction) var contentRestriction\n')
-          # Error surface branch before the engine.
           patch(host,
                 '        if showsCastSurface {\n'
                 '            castingSurface\n'
@@ -6018,10 +5631,6 @@ jobs:
           print('failover ok')
           PYEOF_FAILOVER
 
-      # JULL Claude design iPhone step (after build 149): visible Claude
-      # identity on iPhone live + home, provider-decoration-free channel
-      # names on every surface, RTL rail exit from the tvOS guide.
-      # Player, commentator column and external session untouched.
       - name: JULL Claude design iPhone live home clean names RTL rail exit
         working-directory: lume
         run: |
@@ -6034,9 +5643,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # ============================================================
-          # 1. Design tokens: provider-decoration cleaning + screen header
-          # ============================================================
           T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
           patch(T,
           """nonisolated enum JULLDesign {
@@ -6094,7 +5700,6 @@ jobs:
                   return head.isEmpty ? cleaned : head
               }""")
 
-          # Screen header + canvas helper appended to the tokens file.
           patch(T,
           """            .accessibilityElement(children: .combine)
                   }
@@ -6137,9 +5742,6 @@ jobs:
               }
           }""")
 
-          # ============================================================
-          # 2. iPhone channel card: Claude surface, wider type, no shrink
-          # ============================================================
           C = 'Lume/Views/Components/Cards/LiveStreamCardView.swift'
           patch(C, "        HStack(spacing: 12) {", "        HStack(spacing: 14) {")
           patch(C,
@@ -6277,9 +5879,6 @@ jobs:
                           .strokeBorder(JULLDesign.hairline, lineWidth: 1)
                   }""")
 
-          # ============================================================
-          # 3. iPhone channel list: spaced cards on the black canvas
-          # ============================================================
           L = 'Lume/Views/LiveTV/ChannelsListView.swift'
           patch(L,
           """            ScrollView {
@@ -6308,9 +5907,6 @@ jobs:
                       .jullCanvasBackground()
                       .browseActivity()""")
 
-          # ============================================================
-          # 4. iPhone category bar: Claude header band + category pill
-          # ============================================================
           S = 'Lume/Views/LiveTV/LiveTVCategorySelectors.swift'
           patch(S,
           """        var body: some View {
@@ -6406,9 +6002,6 @@ jobs:
                           .frame(height: 1)
                   }""")
 
-          # ============================================================
-          # 5. Home (iPhone): Claude header, Arabic empties, row headers
-          # ============================================================
           H = 'Lume/Views/Home/HomeView.swift'
           patch(H,
           """                    ContentUnavailableView(
@@ -6515,7 +6108,6 @@ jobs:
                   .padding(.horizontal)
               }""")
 
-          # Poster title metrics (phone): 15pt medium, room for two lines.
           M = 'Lume/Views/Components/Cards/PosterCardMetrics.swift'
           patch(M,
           """        static let titleSpacing: CGFloat = 8
@@ -6531,14 +6123,10 @@ jobs:
                   static let railVerticalPadding: CGFloat = 0
                   static let rowHeight: CGFloat = 238""")
 
-          # Home live card title: cleaned channel name.
           patch('Lume/Views/Home/HomeMediaItem.swift',
           "        case let .live(stream): stream.name\n        }",
           "        case let .live(stream): JULLChannelName.display(stream.name)\n        }")
 
-          # ============================================================
-          # 6. Search row: cleaned live name, Arabic kinds
-          # ============================================================
           patch('Lume/Views/SearchResultRow.swift',
           """        case let .liveStream(stream):
                       stream.name""",
@@ -6572,9 +6160,6 @@ jobs:
           """                    .foregroundStyle(.blue)""",
           """                    .foregroundStyle(JULLDesign.champagne)""")
 
-          # ============================================================
-          # 7. Guide surfaces: cleaned channel names
-          # ============================================================
           patch('Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift',
           """    private var displayName: String {
                   let kept = nameWords.filter { !isQualityWord($0) && $0 != "###" }""",
@@ -6598,9 +6183,6 @@ jobs:
           "                    .accessibilityLabel(Text(row.name))",
           "                    .accessibilityLabel(Text(verbatim: JULLChannelName.display(row.name)))")
 
-          # ============================================================
-          # 8. Sports + channel pickers: cleaned names (text only)
-          # ============================================================
           for f in ['Lume/Views/Sports/TVGameDetailSheet.swift',
                     'Lume/Views/Sports/TVGameDetailSections.swift',
                     'Lume/Views/Sports/ChannelPickerSheet.swift']:
@@ -6630,18 +6212,8 @@ jobs:
                 '.accessibilityHint(Text(verbatim: "شاهد على \\(JULLChannelName.display(channel.stream.name))"))')
 
 
-          # ============================================================
-          # RTL rail exit: in Arabic the category rail sits on the RIGHT of
-          # the guide, but the exit machinery assumed LTR throughout — the
-          # rail search only looked left, the edge guide hugged the leading
-          # edge, and only a left heading could leave. Pressing right (toward
-          # the folders) was vetoed into virtual navigation, and Menu's
-          # hand-off found no rail. Make the exit side follow the rail's
-          # actual geometry, whichever side it is on.
-          # ============================================================
           F = 'Lume/Views/LiveTV/EPG/EPGFocusStrip.swift'
 
-          # Edge guide: no fixed leading anchor; its frame follows the rail side.
           patch(F,
           """                addLayoutGuide(edgeGuide)
                           edgeGuide.isEnabled = false
@@ -6819,8 +6391,6 @@ jobs:
                           // (→ the rail). Right in Arabic RTL, left in LTR.
                           if direction == exitDirection, exitsLeft {""")
 
-          # Scroller: from the hub, the heading away from the rail enters the
-          # programmes. In RTL that is left; the timeline itself stays LTR.
           G = 'Lume/Views/LiveTV/EPG/EPGGridScroller.swift'
           patch(G,
           """import SwiftData
@@ -6865,9 +6435,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # ============================================================
-          # 1. Tokens: phone-wide Claude identity modifier
-          # ============================================================
           T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
           patch(T,
           """    @ViewBuilder
@@ -6905,18 +6472,12 @@ jobs:
               }
           }""")
 
-          # ============================================================
-          # 2. Apply identity at the phone tab root
-          # ============================================================
           M = 'Lume/Views/MainTabView.swift'
           patch(M,
           """            .onChange(of: ScreenOccupancy.shared.blockingSheetIsVisible) { _, isVisible in""",
           """            .jullClaudePhone()
                       .onChange(of: ScreenOccupancy.shared.blockingSheetIsVisible) { _, isVisible in""")
 
-          # ============================================================
-          # 3. Home: black canvas behind the phone scroll
-          # ============================================================
           H = 'Lume/Views/Home/HomeView.swift'
           patch(H,
           """                        .browseActivity()
@@ -6925,9 +6486,6 @@ jobs:
                                   .jullCanvasBackground()
                                   .scrollIndicators(.hidden)""")
 
-          # ============================================================
-          # 4. Movies / Series: twin-bar header, black canvas, inline title
-          # ============================================================
           for path, title, first_row in [
               ('Lume/Views/Movies/MoviesView.swift', 'الأفلام', 'MovieCollectionRow(kind: .recentlyWatched'),
               ('Lume/Views/Series/SeriesView.swift', 'المسلسلات', 'SeriesCollectionRow(kind: .recentlyWatched'),
@@ -6952,9 +6510,6 @@ jobs:
                       }
                       .platformNavigationTitle(""")
 
-          # ============================================================
-          # 5. Sports: header, black canvas, card hairline (no glass)
-          # ============================================================
           S = 'Lume/Views/Sports/SportsHubView.swift'
           patch(S,
           """            VStack(spacing: 0) {
@@ -6983,7 +6538,6 @@ jobs:
                           .stroke(JULLDesign.hairline, lineWidth: 1)
                   }
                   .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))""")
-          # Event title / subtitle never truncate to one line.
           patch(F,
           """                    Text(verbatim: fixture.eventTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)""",
           """                    Text(verbatim: fixture.eventTitle).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)""")
@@ -6991,10 +6545,6 @@ jobs:
           """                        Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)""",
           """                        Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)""")
 
-          # ============================================================
-          # 6. Settings (phone): black list, surface rows, twin-bar header,
-          #    champagne icons, wrapping values
-          # ============================================================
           SV = 'Lume/Views/Settings/SettingsView.swift'
           patch(SV,
           """            NavigationStack(path: $path) {
@@ -7070,12 +6620,7 @@ jobs:
                       }
                       .padding(.vertical, 4)""")
 
-          # ============================================================
-          # 7. Sync theme: visible buttons, champagne ring, western grouped
-          #    numbers that never reverse or truncate, slogan always shown
-          # ============================================================
           SY = 'Lume/Views/Components/Library/JULLSyncExperience.swift'
-          # Western digits with grouping, isolated from RTL bidi reordering.
           patch(SY,
           """        // تجميع الأرقام الطويلة بفواصل للقراءة من بعيد.
                   return text.split(separator: " ").map { part in
@@ -7096,8 +6641,6 @@ jobs:
                   }.joined(separator: " ")
                   // عزل اتجاهي حتى لا يعيد RTL ترتيب «57,655 من 57,655».
                   return "\\u{2066}\\(grouped)\\u{2069}\"""")
-          # Ring: champagne while syncing, slogan under the ring too so it is
-          # never cropped inside a small circle.
           patch(SY,
           """    private var ringTint: Color {
                   switch phase {
@@ -7126,8 +6669,6 @@ jobs:
                                   .padding(.horizontal, 36)
                           }
                       }""")
-          # Buttons: explicit white/black primary (the empty white pill was a
-          # white label on a white prominent button), surface secondary.
           patch(SY,
           """                if let onClose {
                               Button("المتابعة في الخلفية") { onClose() }
@@ -7194,7 +6735,6 @@ jobs:
                                   .padding(.vertical, 14)
                                   .background(Color.white, in: Capsule())
                           }""")
-          # Steps: detail on its own full-width line, never truncated.
           patch(SY,
           """                HStack(spacing: 14) {
                               stepIcon(progress.state(for: step), step: step)
@@ -7253,16 +6793,12 @@ jobs:
                       RoundedRectangle(cornerRadius: 16, style: .continuous)
                           .stroke(JULLDesign.hairline, lineWidth: 1)
                   }""")
-          # Live sync mini view: champagne ring.
           patch(SY,
           """                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)
                               .foregroundStyle(.white)""",
           """                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)
                               .foregroundStyle(JULLDesign.champagne)""")
 
-          # ============================================================
-          # 8. Poster cards: Claude placeholder, champagne progress, text
-          # ============================================================
           for path, name_expr in [
               ('Lume/Views/Components/Cards/MovieCardView.swift', 'Text(movie.name)'),
               ('Lume/Views/Components/Cards/SeriesCardView.swift', None),
@@ -7272,9 +6808,6 @@ jobs:
               if ".tint(.blue)" in s:
                   patch(path, ".tint(.blue)", ".tint(JULLDesign.champagne)")
 
-          # ============================================================
-          # 9. Details (phone): black canvas instead of system background
-          # ============================================================
           for path in ['Lume/Views/Movies/MovieDetailView.swift', 'Lume/Views/Series/SeriesDetailView.swift']:
               s = (ROOT/path).read_text()
               if "Color(uiColor: .systemBackground)" in s:
@@ -7307,8 +6840,6 @@ jobs:
                   print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
               p.write_text(s.replace(old, new))
 
-          # 1. Shared Claude surface/list modifiers (iOS + tvOS identity;
-          #    macOS/visionOS keep system appearance and adaptive text).
           T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
           patch(T, """    @ViewBuilder
               func jullClaudePhone() -> some View {""",
@@ -7344,15 +6875,11 @@ jobs:
               @ViewBuilder
               func jullClaudePhone() -> some View {""")
 
-          # Canvas modifier now also on tvOS (home/movies/series roots).
           patch(T, """    func jullCanvasBackground() -> some View {
                   #if os(iOS)""",
           """    func jullCanvasBackground() -> some View {
                   #if os(iOS) || os(tvOS)""")
 
-          # 2. Appearance honesty: Claude identity is black by design, so the
-          #    System/Light picker no longer pretends to work on iPhone. The
-          #    stored value is left untouched; accent/theme controls remain.
           SP = 'Lume/Views/Settings/SettingsPages.swift'
           patch(SP, """                Section {
                       Picker("Appearance", selection: $appearanceRaw) {
@@ -7384,9 +6911,6 @@ jobs:
                 'Text((AppAppearance(rawValue: appearanceRaw) ?? .defaultValue).title)',
                 'Text(verbatim: "داكن")')
 
-          # 3. Every settings sub-page + downloads list joins the identity.
-          #    Insert before each navigation-title chain link in Settings and
-          #    Downloads; anchors counted so a drift fails loudly.
           total = 0
           for base in ['Lume/Views/Settings', 'Lume/Views/Downloads']:
               for p in sorted((ROOT/base).rglob('*.swift')):
@@ -7399,7 +6923,6 @@ jobs:
           if total < 30:
               print("ANCHOR FAIL too few settings lists"); sys.exit(1)
 
-          # 4. Search + login/first-launch + sync setup surfaces.
           patch('Lume/Views/SearchView.swift',
                 "            .task(id: searchText) {",
                 "            .jullClaudeList()\n            .task(id: searchText) {")
@@ -7413,9 +6936,6 @@ jobs:
                 "            .tvSettingsBackground()\n            .fullScreenCover(isPresented: $showJULLTransfer)",
                 "            .jullClaudeSurface()\n            .tvSettingsBackground()\n            .fullScreenCover(isPresented: $showJULLTransfer)")
 
-          # 5. Details layout (not only backdrop): twin bar above title,
-          #    title wraps 3 lines without shrink, tagline 2 lines,
-          #    section headers with twin bar, backdrop placeholder surface.
           D = 'Lume/Views/Components/Detail/MediaDetailComponents.swift'
           patch(D, "Rectangle().fill(Color.gray.opacity(0.25))",
                 "Rectangle().fill(JULLDesign.surface)", count=4)
@@ -7460,7 +6980,6 @@ jobs:
                   }
               }""")
 
-          # 6. Sports sheets/sections: glass -> Claude surface + hairline.
           for path in ['Lume/Views/Sports/SportsHomeRail.swift',
                        'Lume/Views/Sports/LeagueDetailView.swift',
                        'Lume/Views/Sports/GameDetailSheet.swift',
@@ -7473,9 +6992,6 @@ jobs:
                             ".background(JULLDesign.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))\n            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(JULLDesign.hairline, lineWidth: 1) }")
               p.write_text(s); print(path, "glass removed", n)
 
-          # 7. tvOS main surfaces: home, sports hub, guide, movies/series
-          #    grids already share cards; give roots the Claude surface and
-          #    remove the blue progress tint on home rows.
           patch('Lume/Views/Home/HomeRows.swift', ".tint(.blue)",
                 ".tint(JULLDesign.champagne)")
           patch('Lume/Views/Home/TVHomeScreen.swift',
@@ -7486,15 +7002,10 @@ jobs:
           ]:
               if anchor:
                   patch(path, anchor, "            .jullClaudeSurface()\n" + anchor)
-          # Guide root identity; timeline layout untouched (time LTR,
-          # channel column RTL right, coloured genre blocks kept).
           patch('Lume/Views/LiveTV/EPG/EPGGuideView.swift',
                 "        .id(hoursBehind)",
                 "        .jullClaudeSurface()\n        .id(hoursBehind)")
 
-          # 8. No automatic guide preview by default (protects the single
-          #    subscription/commentator session). Stored user choice kept;
-          #    info hero still describes the settled channel.
           patch('Lume/Services/Player/PlayerSettings.swift',
                 "static let tvGuidePreviewModeDefault = GuidePreviewMode.small",
                 "static let tvGuidePreviewModeDefault = GuidePreviewMode.infoOnly")
@@ -7502,14 +7013,11 @@ jobs:
                 "self = storedValue.flatMap(Self.init(rawValue:)) ?? .small",
                 "self = storedValue.flatMap(Self.init(rawValue:)) ?? .infoOnly")
 
-          # 9. EPG program detail blue -> champagne (genre colours in grid
-          #    blocks unchanged, per the coloured-guide request).
           p = ROOT/'Lume/Views/LiveTV/EPG/EPGProgramDetailView.swift'; s = p.read_text()
           s = s.replace(".foregroundStyle(.blue)", ".foregroundStyle(JULLDesign.champagne)")
           s = s.replace('tvBadge("Upcoming", color: .blue)', 'tvBadge("Upcoming", color: JULLDesign.champagne)')
           p.write_text(s)
 
-          # 10. Downloads row title wraps instead of truncating.
           p = ROOT/'Lume/Views/Downloads/DownloadsView.swift'; s = p.read_text()
           if ".lineLimit(1)" in s:
               s = s.replace(".lineLimit(1)", ".lineLimit(2)\n                        .fixedSize(horizontal: false, vertical: true)", 1)
@@ -7528,8 +7036,6 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      # مفاتيح اختيارية من GitHub Secrets — البناء يعمل بدونها،
-      # وتتدهور الميزات المرتبطة فقط (التقييمات/الرائج).
       - name: Write .env from secrets (optional)
         working-directory: lume
         env:
@@ -7549,10 +7055,6 @@ jobs:
             if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k (length ${#v})"; fi
           done
 
-      # ترقية AetherEngine 7.81.0 ← 7.84.0 (بموافقة عبدالرحمن 2026-12-21،
-      # بعد تأكيده مزامنة البناء 140). التثبيت exact داخل ZIP المشروع،
-      # فتُعدَّل هنا قبل Resolve. DTS bitstream التجريبي يبقى مطفأً:
-      # لا نضبط audioBitstreamPassthrough أصلاً (افتراضيه false في 7.84).
       - name: Upgrade AetherEngine pin to 7.84.0
         working-directory: lume
         run: |
@@ -7570,7 +7072,6 @@ jobs:
           PYEOF_AETHER784
           grep -n 'AetherEngine", exact:' LumeAetherBridge/Package.swift
 
-      # إصلاح خطأ type-check في AetherEngine 7.84.0 (PerFrameBenchmark) — النمطان ما زالا موجودين مرة واحدة لكل منهما في 7.84.0
       - name: Resolve packages and patch AetherEngine
         working-directory: lume
         run: |
@@ -7605,8 +7106,6 @@ jobs:
           root.write_text(s2)
           PYEOF
 
-      # إصلاح تعارض playerVolume، واختيارية VLCMedia، وتعطيل CloudKit بأمان
-      # دون المساس بأنواع مثل NSPersistentCloudKitContainerOptions أو .Event
       - name: Patch Lume Swift files and disable CloudKit container crash
         run: |
           python3 - <<'PYEOF'
@@ -7689,7 +7188,6 @@ jobs:
                       print("Disabled CloudKit store in:", swift_file)
           PYEOF
 
-      # استبدال أيقونة التطبيق فقط بلوقو JULL الأصلي مع الإبقاء على صورة Top Shelf الأصلية لتطبيق Lume
       - name: Apply JULL App Icon only (keep original Lume Top Shelf)
         run: |
           swift - <<'SWIFT'
@@ -7878,8 +7376,6 @@ jobs:
           if replacedCount == 0 { print("ERROR: no tvOS icon files replaced"); exit(1) }
           SWIFT
 
-      # أيقونة iOS الفعلية من Lume.icon (Icon Composer) لأن ASSETCATALOG_COMPILER_APPICON_NAME=Lume،
-      # وAppIcon.appiconset فارغ وغير مستخدم. نستبدل Lume.icon بـ Lume.appiconset بصورة الشعار.
       - name: Apply JULL logo as iOS app icon (Lume.appiconset)
         run: |
           LOGO=$(ls lume/IMG_*.jpeg lume/IMG_*.jpg lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
@@ -7910,8 +7406,6 @@ jobs:
           sips -g pixelWidth -g pixelHeight "$ICONSET/Lume-1024.png"
           test ! -e lume/Lume/Lume.icon && echo "Lume.icon removed OK"
 
-      # تعطيل تحسينات SIL الهجومية (-Onone) لتفادي انهيار swift-frontend (EarlyPerfInliner)
-      # في Xcode 26.6 أثناء ترجمة HueSourceRouter بوضع Release مع الإبقاء على إعدادات Release
       - name: Build tvOS Release (unsigned)
         working-directory: lume
         run: |
@@ -7948,15 +7442,11 @@ jobs:
           rm -rf Payload JULL-tvOS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/JULL.app
-          # لا تغليف لتطبيق ناقص: بناء 144 نشر IPA آيفون بلا تنفيذي
-          # وInfo.plist هيكل صنعه PlistBuddy. التحقق قبل أي لمس.
           test -x Payload/JULL.app/Lume
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/JULL.app/Info.plist)" = "com.jull.tv"
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
-          # IPA نظيف بدون أي توقيع: أدوات التثبيت الجانبي تعيد التوقيع بنفسها،
-          # والتوقيع ad-hoc السابق سبب رفض التحقق من الأمان عند التثبيت.
           find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
           rm -f Payload/JULL.app/embedded.mobileprovision
           zip -qry JULL-tvOS-unsigned.ipa Payload
@@ -7964,7 +7454,6 @@ jobs:
           echo "=== tvOS IPA verification ==="
           echo "CodeSignature entries: $(unzip -l JULL-tvOS-unsigned.ipa | grep -c _CodeSignature || true)"
           unzip -l JULL-tvOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
-          # فحص الناتج النهائي: طبقة أيقونة tvOS الخلفية يجب ألا تكون سوداء بالكامل
           rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check
           unzip -o -q JULL-tvOS-unsigned.ipa "Payload/JULL.app/Assets.car" -d /tmp/ipa-check
           xcrun assetutil --info /tmp/ipa-check/Payload/JULL.app/Assets.car > /tmp/assetutil.txt || true
@@ -8012,15 +7501,11 @@ jobs:
           rm -rf Payload JULL-iOS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/JULL.app
-          # لا تغليف لتطبيق ناقص: بناء 144 نشر IPA آيفون بلا تنفيذي
-          # وInfo.plist هيكل صنعه PlistBuddy. التحقق قبل أي لمس.
           test -x Payload/JULL.app/Lume
           test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/JULL.app/Info.plist)" = "com.jull.tv"
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
-          # IPA نظيف بدون أي توقيع: أدوات التثبيت الجانبي تعيد التوقيع بنفسها،
-          # والتوقيع ad-hoc السابق سبب رفض التحقق من الأمان عند التثبيت.
           find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
           rm -f Payload/JULL.app/embedded.mobileprovision
           zip -qry JULL-iOS-unsigned.ipa Payload
@@ -8043,7 +7528,6 @@ jobs:
           name: build-log
           path: lume/build.log
 
-      # نشر ملفات IPA كروابط تحميل مباشرة في Releases
       - name: Publish IPAs to GitHub Release
         if: ${{ !cancelled() && steps.package_tvos.outcome == 'success' && steps.package_ios.outcome == 'success' }}
         env:
