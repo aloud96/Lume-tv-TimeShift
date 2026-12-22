@@ -5210,6 +5210,44 @@ jobs:
           print("JULL watch history held touches applied")
           PYEOF_HISTORY
 
+
+      # بناء 144: نجح tvOS ونُشر، وفشل تجميع iOS على ثلاث واجهات
+      # tvOS فقط في لوحة قوائم المفضلة الجديدة (onExitCommand و
+      # focusScope وprefersDefaultFocus)، ومع ذلك عمل التغليف والنشر
+      # بشرط !cancelled فنُشر IPA آيفون ناقص بلا تنفيذي. الحارس هنا
+      # للتلفاز فقط؛ الآيفون يبقي اللوحة والضغط خارجها وزر الإغلاق.
+      - name: JULL favourites panel tvOS-only focus guards
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_GUARD'
+          import pathlib, sys
+          def patch(path, old, new, count=1):
+              p = pathlib.Path(path); s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:70]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          fav = "Lume/Views/LiveTV/JULLFavoriteLists.swift"
+          patch(fav,
+                "        .onExitCommand { onClose() }\n"
+                "        .sheet(isPresented: $showingManager) {\n",
+                "        #if os(tvOS)\n"
+                "        .onExitCommand { onClose() }\n"
+                "        #endif\n"
+                "        .sheet(isPresented: $showingManager) {\n")
+          patch(fav,
+                "        .focusScope(panelFocus)\n",
+                "        #if os(tvOS)\n"
+                "        .focusScope(panelFocus)\n"
+                "        #endif\n")
+          patch(fav,
+                "        .prefersDefaultFocus(in: panelFocus)\n",
+                "        #if os(tvOS)\n"
+                "        .prefersDefaultFocus(in: panelFocus)\n"
+                "        #endif\n")
+          print("JULL favourites panel tvOS-only guards applied")
+          PYEOF_GUARD
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
@@ -5631,6 +5669,7 @@ jobs:
           test "$status" -eq 0
 
       - name: Package IPA
+        id: package_tvos
         run: |
           APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*Release-appletvos*" | head -n 1)
           if [ -z "$APP" ]; then
@@ -5641,6 +5680,10 @@ jobs:
           rm -rf Payload JULL-tvOS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/JULL.app
+          # لا تغليف لتطبيق ناقص: بناء 144 نشر IPA آيفون بلا تنفيذي
+          # وInfo.plist هيكل صنعه PlistBuddy. التحقق قبل أي لمس.
+          test -x Payload/JULL.app/Lume
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/JULL.app/Info.plist)" = "com.jull.tv"
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
@@ -5666,6 +5709,7 @@ jobs:
           path: JULL-tvOS-unsigned.ipa
 
       - name: Build iOS Release (unsigned)
+        id: build_ios
         if: ${{ !cancelled() }}
         working-directory: lume
         run: |
@@ -5691,7 +5735,8 @@ jobs:
           test "$status" -eq 0
 
       - name: Package iOS IPA
-        if: ${{ !cancelled() }}
+        id: package_ios
+        if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
         run: |
           APP=$(find "$RUNNER_TEMP/DerivedData-iOS/Build/Products" -name "Lume.app" -path "*Release-iphoneos*" | head -n 1)
           echo "App: $APP"
@@ -5699,6 +5744,10 @@ jobs:
           rm -rf Payload JULL-iOS-unsigned.ipa
           mkdir -p Payload
           cp -R "$APP" Payload/JULL.app
+          # لا تغليف لتطبيق ناقص: بناء 144 نشر IPA آيفون بلا تنفيذي
+          # وInfo.plist هيكل صنعه PlistBuddy. التحقق قبل أي لمس.
+          test -x Payload/JULL.app/Lume
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' Payload/JULL.app/Info.plist)" = "com.jull.tv"
           rm -rf Payload/JULL.app/PlugIns Payload/JULL.app/Watch
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName JULL" Payload/JULL.app/Info.plist || /usr/libexec/PlistBuddy -c "Add :CFBundleDisplayName string JULL" Payload/JULL.app/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
@@ -5713,7 +5762,7 @@ jobs:
           unzip -l JULL-iOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
 
       - name: Upload iOS IPA artifact
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.package_ios.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: JULL-iOS-unsigned-ipa
@@ -5728,7 +5777,7 @@ jobs:
 
       # نشر ملفات IPA كروابط تحميل مباشرة في Releases
       - name: Publish IPAs to GitHub Release
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.package_tvos.outcome == 'success' && steps.package_ios.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
