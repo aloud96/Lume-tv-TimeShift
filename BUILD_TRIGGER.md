@@ -1,4 +1,4 @@
 JULL build trigger
 
-Fresh run requested 2026-12-22 04:05 Asia/Riyadh after builds 145 and 146 found no macOS runner.
+Fresh run requested 2026-12-22 05:20 Asia/Riyadh after builds 145-147 found no macOS runner. Authorized by the owner at 04:47 ("اذا نمت شغلو وانطلقو").
 Workflow fingerprint: ebef90cd
