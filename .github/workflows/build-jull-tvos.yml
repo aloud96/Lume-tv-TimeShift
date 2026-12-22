@@ -1,5 +1,5 @@
 name: Build JULL tvOS + iOS IPA
-# JULL slim workflow v151b: comments stripped to fit GitHub 500KB limit; steps unchanged
+# JULL slim workflow v152b: tvOS scrollContentBackground guard; comments stripped for GitHub 500KB limit
 
 on:
   workflow_dispatch:
@@ -6862,9 +6862,13 @@ jobs:
               /// Claude list: black canvas, surface rows, no system gray.
               @ViewBuilder
               func jullClaudeList() -> some View {
-                  #if os(iOS) || os(tvOS)
+                  #if os(iOS)
                       self
                           .scrollContentBackground(.hidden)
+                          .listRowBackground(JULLDesign.surface)
+                          .jullClaudeSurface()
+                  #elseif os(tvOS)
+                      self
                           .listRowBackground(JULLDesign.surface)
                           .jullClaudeSurface()
                   #else
