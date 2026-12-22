@@ -6018,6 +6018,841 @@ jobs:
           print('failover ok')
           PYEOF_FAILOVER
 
+      # JULL Claude design iPhone step (after build 149): visible Claude
+      # identity on iPhone live + home, provider-decoration-free channel
+      # names on every surface, RTL rail exit from the tvOS guide.
+      # Player, commentator column and external session untouched.
+      - name: JULL Claude design iPhone live home clean names RTL rail exit
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CLAUDEIPHONE'
+          import pathlib, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # ============================================================
+          # 1. Design tokens: provider-decoration cleaning + screen header
+          # ============================================================
+          T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
+          patch(T,
+          """nonisolated enum JULLDesign {
+              static let surface""",
+          """nonisolated enum JULLDesign {
+              static let canvas = Color.black
+              static let surface""")
+
+          patch(T,
+          """nonisolated enum JULLChannelName {
+              static func display(_ name: String) -> String {
+                  let parsed = ChannelQuality.parse(name)
+                  guard let tag = parsed.tag, !tag.isEmpty,
+                        let range = name.range(of: tag, options: [.caseInsensitive, .backwards]),
+                        range.upperBound == name.endIndex
+                  else { return name }
+                  let head = name[..<range.lowerBound]
+                      .trimmingCharacters(in: CharacterSet(charactersIn: " -/\\u{00B7}_,:([{|"))
+                  return head.isEmpty ? name : head
+              }""",
+          """nonisolated enum JULLChannelName {
+              /// The name with provider decoration removed: runs of `#`, `*`, `=`,
+              /// `~` or bullets anywhere (the `### beIN ###` wrapping providers
+              /// ship), collapsed spacing, and separator characters clinging to
+              /// either edge. The words themselves are never touched, so the full
+              /// name survives; a name that is *only* decoration falls back to the
+              /// original rather than vanishing.
+              static func cleaned(_ raw: String) -> String {
+                  var scalars = String.UnicodeScalarView()
+                  for scalar in raw.unicodeScalars {
+                      if "#*=~\\u{2022}\\u{00B7}".unicodeScalars.contains(scalar) {
+                          scalars.append(" ")
+                      } else {
+                          scalars.append(scalar)
+                      }
+                  }
+                  let collapsed = String(scalars)
+                      .split(whereSeparator: { $0.isWhitespace })
+                      .joined(separator: " ")
+                  let trimmed = collapsed.trimmingCharacters(
+                      in: CharacterSet(charactersIn: " -\\u{2013}\\u{2014}|/_:;,.()[]{}<>\\u{00AB}\\u{00BB}")
+                  )
+                  return trimmed.isEmpty ? raw.trimmingCharacters(in: .whitespacesAndNewlines) : trimmed
+              }
+
+              static func display(_ name: String) -> String {
+                  let cleaned = cleaned(name)
+                  let parsed = ChannelQuality.parse(cleaned)
+                  guard let tag = parsed.tag, !tag.isEmpty,
+                        let range = cleaned.range(of: tag, options: [.caseInsensitive, .backwards]),
+                        range.upperBound == cleaned.endIndex
+                  else { return cleaned }
+                  let head = cleaned[..<range.lowerBound]
+                      .trimmingCharacters(in: CharacterSet(charactersIn: " -/\\u{00B7}_,:([{|"))
+                  return head.isEmpty ? cleaned : head
+              }""")
+
+          # Screen header + canvas helper appended to the tokens file.
+          patch(T,
+          """            .accessibilityElement(children: .combine)
+                  }
+              }
+          }""",
+          """            .accessibilityElement(children: .combine)
+                  }
+              }
+          }
+
+          /// The Claude screen header: champagne twin bar beside a large Arabic
+          /// title on the black canvas. Phone metrics (28pt title); the tvOS rail
+          /// keeps its own larger header.
+          struct JULLScreenHeader: View {
+              let title: String
+
+              var body: some View {
+                  HStack(spacing: 12) {
+                      JULLTwinBar(height: 28)
+                      Text(verbatim: title)
+                          .font(.system(size: 28, weight: .semibold))
+                          .foregroundStyle(JULLDesign.text)
+                      Spacer(minLength: 0)
+                  }
+                  .accessibilityAddTraits(.isHeader)
+              }
+          }
+
+          extension View {
+              /// The Claude black canvas behind a phone browse surface. Other
+              /// platforms keep their own backdrop, so a light-mode Mac list never
+              /// strands adaptive text on black.
+              @ViewBuilder
+              func jullCanvasBackground() -> some View {
+                  #if os(iOS)
+                      background(JULLDesign.canvas.ignoresSafeArea())
+                  #else
+                      self
+                  #endif
+              }
+          }""")
+
+          # ============================================================
+          # 2. iPhone channel card: Claude surface, wider type, no shrink
+          # ============================================================
+          C = 'Lume/Views/Components/Cards/LiveStreamCardView.swift'
+          patch(C, "        HStack(spacing: 12) {", "        HStack(spacing: 14) {")
+          patch(C,
+          """                    Rectangle()
+                                  .fill(Color.gray.opacity(0.3))
+                                  .overlay {
+                                      ProgressView()
+                                  }""",
+          """                    Rectangle()
+                                  .fill(JULLDesign.surfaceRaised)
+                                  .overlay {
+                                      ProgressView()
+                                          .tint(JULLDesign.champagne)
+                                  }""")
+          patch(C,
+          """                    Rectangle()
+                                  .fill(Color.gray.opacity(0.3))
+                                  .overlay {
+                                      Image(systemName: "antenna.radiowaves.left.and.right")
+                                          .foregroundStyle(.secondary)
+                                  }""",
+          """                    Rectangle()
+                                  .fill(JULLDesign.surfaceRaised)
+                                  .overlay {
+                                      Image(systemName: "antenna.radiowaves.left.and.right")
+                                          .foregroundStyle(JULLDesign.textTertiary)
+                                  }""")
+          patch(C,
+          """            .frame(width: 72, height: 54)
+                      .clipShape(RoundedRectangle(cornerRadius: 8))""",
+          """            .frame(width: 84, height: 63)
+                      .background(JULLDesign.surfaceRaised)
+                      .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))""")
+          patch(C,
+          """            VStack(alignment: .leading, spacing: 4) {
+                          HStack(alignment: .firstTextBaseline, spacing: 8) {
+                              Text(verbatim: JULLChannelName.display(stream.name))
+                                  .font(.headline)
+                                  .lineLimit(2)
+                                  .fixedSize(horizontal: false, vertical: true)
+                              JULLQualityBadges(name: stream.name, fontSize: 12)
+                          }""",
+          """            VStack(alignment: .leading, spacing: 5) {
+                          HStack(alignment: .firstTextBaseline, spacing: 8) {
+                              Text(verbatim: JULLChannelName.display(stream.name))
+                                  .font(.system(size: 17, weight: .semibold))
+                                  .foregroundStyle(JULLDesign.text)
+                                  .lineLimit(2)
+                                  .fixedSize(horizontal: false, vertical: true)
+                              JULLQualityBadges(name: stream.name, fontSize: 13)
+                          }""")
+          patch(C,
+          """                    Text(current.title)
+                                  .font(.subheadline)
+                                  .foregroundStyle(.primary)
+                                  .lineLimit(2)
+                                  .fixedSize(horizontal: false, vertical: true)
+                              HStack(spacing: 4) {
+                                  Text(current.start, style: .time)
+                                  Text("-")
+                                  Text(current.end, style: .time)
+                              }
+                              .font(.caption2)
+                              .foregroundStyle(.secondary)""",
+          """                    Text(current.title)
+                                  .font(.system(size: 15))
+                                  .foregroundStyle(JULLDesign.textSecondary)
+                                  .lineLimit(2)
+                                  .fixedSize(horizontal: false, vertical: true)
+                              HStack(spacing: 4) {
+                                  Text(current.start, style: .time)
+                                  Text("-")
+                                  Text(current.end, style: .time)
+                              }
+                              .font(.system(size: 13))
+                              .foregroundStyle(JULLDesign.textTertiary)""")
+          patch(C,
+          """                        Text("التالي:")
+                                          .font(.caption2)
+                                          .foregroundStyle(.secondary)
+                                      Text(next.title)
+                                          .font(.caption2)
+                                          .foregroundStyle(.secondary)
+                                          .lineLimit(1)
+                                      Text(next.start, style: .time)
+                                          .font(.caption2)
+                                          .foregroundStyle(.tertiary)""",
+          """                        Text("التالي:")
+                                          .font(.system(size: 13))
+                                          .foregroundStyle(JULLDesign.textTertiary)
+                                      Text(next.title)
+                                          .font(.system(size: 13))
+                                          .foregroundStyle(JULLDesign.textSecondary)
+                                          .lineLimit(2)
+                                          .fixedSize(horizontal: false, vertical: true)
+                                      Text(next.start, style: .time)
+                                          .font(.system(size: 13))
+                                          .foregroundStyle(JULLDesign.textTertiary)""")
+          patch(C,
+          """                    Text("لا توجد بيانات دليل")
+                                  .font(.caption)
+                                  .foregroundStyle(.tertiary)""",
+          """                    Text("لا توجد بيانات دليل")
+                                  .font(.system(size: 13))
+                                  .foregroundStyle(JULLDesign.textTertiary)""")
+          patch(C,
+          """                    .font(.caption.weight(.semibold))
+                              .foregroundStyle(.secondary)""",
+          """                    .font(.system(size: 13, weight: .semibold))
+                              .foregroundStyle(JULLDesign.textSecondary)""")
+          patch(C,
+          """                    CatchupBadge(days: PlayableMedia.archiveBadgeDays(for: stream))
+                                  .font(.caption2)
+                                  .foregroundStyle(.blue)""",
+          """                    CatchupBadge(days: PlayableMedia.archiveBadgeDays(for: stream))
+                                  .font(.system(size: 13))
+                                  .foregroundStyle(JULLDesign.champagne)""")
+          patch(C,
+          """            Image(systemName: "chevron.left")
+                          .font(.caption)
+                          .foregroundStyle(.secondary)
+                  }
+                  .padding(.vertical, 8)""",
+          """            Image(systemName: "chevron.left")
+                          .font(.system(size: 13, weight: .semibold))
+                          .foregroundStyle(JULLDesign.textTertiary)
+                  }
+                  .padding(14)
+                  .background(
+                      JULLDesign.surface,
+                      in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                  )
+                  .overlay {
+                      RoundedRectangle(cornerRadius: 16, style: .continuous)
+                          .strokeBorder(JULLDesign.hairline, lineWidth: 1)
+                  }""")
+
+          # ============================================================
+          # 3. iPhone channel list: spaced cards on the black canvas
+          # ============================================================
+          L = 'Lume/Views/LiveTV/ChannelsListView.swift'
+          patch(L,
+          """            ScrollView {
+                          LazyVStack(spacing: 0) {""",
+          """            ScrollView {
+                          LazyVStack(spacing: 12) {""")
+          patch(L,
+          """                                .padding(.horizontal)
+                                          .contentShape(Rectangle())""",
+          """                                .contentShape(Rectangle())""")
+          patch(L,
+          """
+                                      Divider()
+                                          .padding(.leading, 100)
+          """, "\n")
+          patch(L,
+          """                    }
+                          }
+                      }
+                      .browseActivity()""",
+          """                    }
+                          }
+                          .padding(.horizontal, 16)
+                          .padding(.vertical, 12)
+                      }
+                      .jullCanvasBackground()
+                      .browseActivity()""")
+
+          # ============================================================
+          # 4. iPhone category bar: Claude header band + category pill
+          # ============================================================
+          S = 'Lume/Views/LiveTV/LiveTVCategorySelectors.swift'
+          patch(S,
+          """        var body: some View {
+                      Button {
+                          showingPicker = true
+                      } label: {
+                          HStack(spacing: 8) {
+                              if let icon = currentSection?.icon {
+                                  Image(systemName: icon)
+                                      .font(.subheadline)
+                                      .foregroundStyle(.secondary)
+                              }
+                              (currentSection?.titleText ?? Text("اختر فئة"))
+                                  .font(.headline)
+                                  .foregroundStyle(.primary)
+                                  .lineLimit(1)
+                              if let playlistName = disambiguation(for: currentSection) {
+                                  Text(verbatim: playlistName)
+                                      .font(.subheadline)
+                                      .foregroundStyle(.secondary)
+                                      .lineLimit(1)
+                              }
+                              Spacer()
+                              Image(systemName: "chevron.up.chevron.down")
+                                  .font(.caption.weight(.semibold))
+                                  .foregroundStyle(.secondary)
+                          }
+                          .padding(.horizontal)
+                          .padding(.vertical, 10)
+                          .contentShape(Rectangle())
+                      }
+                      .buttonStyle(.plain)
+                      .background(.bar)
+                      .sheet(isPresented: $showingPicker) {
+                          CategoryPickerSheet(groups: groups, selectedSection: $selectedSection)
+                      }
+
+                      Divider()
+                  }""",
+          """        var body: some View {
+                      VStack(alignment: .leading, spacing: 12) {
+                          JULLScreenHeader(title: "القنوات")
+
+                          Button {
+                              showingPicker = true
+                          } label: {
+                              HStack(spacing: 10) {
+                                  if let icon = currentSection?.icon {
+                                      Image(systemName: icon)
+                                          .font(.system(size: 15, weight: .semibold))
+                                          .foregroundStyle(JULLDesign.champagne)
+                                  }
+                                  VStack(alignment: .leading, spacing: 2) {
+                                      (currentSection?.titleText ?? Text("اختر فئة"))
+                                          .font(.system(size: 17, weight: .semibold))
+                                          .foregroundStyle(JULLDesign.text)
+                                          .lineLimit(2)
+                                          .fixedSize(horizontal: false, vertical: true)
+                                      if let playlistName = disambiguation(for: currentSection) {
+                                          Text(verbatim: playlistName)
+                                              .font(.system(size: 13))
+                                              .foregroundStyle(JULLDesign.textSecondary)
+                                              .lineLimit(2)
+                                              .fixedSize(horizontal: false, vertical: true)
+                                      }
+                                  }
+                                  Spacer(minLength: 8)
+                                  Image(systemName: "chevron.up.chevron.down")
+                                      .font(.system(size: 13, weight: .semibold))
+                                      .foregroundStyle(JULLDesign.textTertiary)
+                              }
+                              .padding(.horizontal, 16)
+                              .padding(.vertical, 12)
+                              .background(
+                                  JULLDesign.surfaceRaised,
+                                  in: RoundedRectangle(cornerRadius: 16, style: .continuous)
+                              )
+                              .contentShape(Rectangle())
+                          }
+                          .buttonStyle(.plain)
+                          .sheet(isPresented: $showingPicker) {
+                              CategoryPickerSheet(groups: groups, selectedSection: $selectedSection)
+                          }
+                      }
+                      .padding(.horizontal, 16)
+                      .padding(.top, 12)
+                      .padding(.bottom, 12)
+                      .frame(maxWidth: .infinity, alignment: .leading)
+                      .background(JULLDesign.canvas)
+
+                      Rectangle()
+                          .fill(JULLDesign.hairline)
+                          .frame(height: 1)
+                  }""")
+
+          # ============================================================
+          # 5. Home (iPhone): Claude header, Arabic empties, row headers
+          # ============================================================
+          H = 'Lume/Views/Home/HomeView.swift'
+          patch(H,
+          """                    ContentUnavailableView(
+                                  "No Playlists",
+                                  systemImage: "house",
+                                  description: Text("Add a playlist in Settings to get started")
+                              )""",
+          """                    ContentUnavailableView(
+                                  "لا توجد اشتراكات",
+                                  systemImage: "house",
+                                  description: Text("أضف اشتراكاً من الإعدادات لبدء المشاهدة")
+                              )""")
+          patch(H,
+          """                        ContentUnavailableView(
+                                      "Nothing Here Yet",
+                                      systemImage: "house",
+                                      description: Text("Watch something or mark titles as favorites and they'll show up here.")
+                                  )""",
+          """                        ContentUnavailableView(
+                                      "لا شيء هنا بعد",
+                                      systemImage: "house",
+                                      description: Text("شاهد شيئاً أو علّم عناوين كمفضلة وستظهر هنا.")
+                                  )""")
+          patch(H,
+          """                        ScrollView {
+                                      LazyVStack(alignment: .leading, spacing: 28) {
+                                          if !heroItems.isEmpty {""",
+          """                        ScrollView {
+                                      LazyVStack(alignment: .leading, spacing: 28) {
+                                          #if os(iOS)
+                                              JULLScreenHeader(title: "الرئيسية")
+                                                  .padding(.horizontal, 16)
+                                                  .padding(.top, 8)
+                                          #endif
+                                          if !heroItems.isEmpty {""")
+          patch(H,
+          """                            .padding(.bottom)
+                                  }
+                                  .browseActivity()
+                                  .scrollIndicators(.hidden)
+                                  .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }
+                                  // Only let content run under the nav bar when the hero
+                                  // backdrop is there to fill it; otherwise the first row
+                                  // would sit hidden behind the bar.
+                                  .ignoresSafeArea(edges: heroItems.isEmpty ? [] : .top)""",
+          """                            .padding(.bottom)
+                                  }
+                                  .browseActivity()
+                                  .scrollIndicators(.hidden)
+                                  .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewportHeight = $0 }""")
+
+          R = 'Lume/Views/Home/HomeRows.swift'
+          patch(R,
+          """    private var header: some View {
+                  HStack {
+                      Text(title)
+                          .font(.subheadline)
+                          .fontWeight(.bold)
+                          .foregroundStyle(.secondary)
+                      if let onSeeAll {
+                          Spacer(minLength: 8)
+                          Button(action: onSeeAll) {
+                              HStack(spacing: 2) {
+                                  Text("See All")
+                                  Image(systemName: "chevron.forward").font(.caption2.weight(.bold))
+                                      .accessibilityHidden(true)
+                              }
+                              .font(.subheadline)
+                          }
+                          .buttonStyle(.plain)
+                          .foregroundStyle(.secondary)
+                      }
+                  }
+                  .padding(.horizontal)
+              }""",
+          """    private var header: some View {
+                  HStack(spacing: 10) {
+                      #if !os(tvOS)
+                          JULLTwinBar(height: 20)
+                      #endif
+                      Text(title)
+                          #if os(tvOS)
+                              .font(.subheadline)
+                              .fontWeight(.bold)
+                              .foregroundStyle(.secondary)
+                          #else
+                              .font(.system(size: 22, weight: .semibold))
+                              .foregroundStyle(.primary)
+                          #endif
+                      if let onSeeAll {
+                          Spacer(minLength: 8)
+                          Button(action: onSeeAll) {
+                              HStack(spacing: 2) {
+                                  Text("عرض الكل")
+                                  Image(systemName: "chevron.forward").font(.caption2.weight(.bold))
+                                      .accessibilityHidden(true)
+                              }
+                              .font(.subheadline)
+                          }
+                          .buttonStyle(.plain)
+                          .foregroundStyle(.secondary)
+                      }
+                  }
+                  .padding(.horizontal)
+              }""")
+
+          # Poster title metrics (phone): 15pt medium, room for two lines.
+          M = 'Lume/Views/Components/Cards/PosterCardMetrics.swift'
+          patch(M,
+          """        static let titleSpacing: CGFloat = 8
+                  static let titleFont: Font = .caption
+
+                  static let railSpacing: CGFloat = 16
+                  static let railVerticalPadding: CGFloat = 0
+                  static let rowHeight: CGFloat = 220""",
+          """        static let titleSpacing: CGFloat = 8
+                  static let titleFont: Font = .system(size: 15, weight: .medium)
+
+                  static let railSpacing: CGFloat = 16
+                  static let railVerticalPadding: CGFloat = 0
+                  static let rowHeight: CGFloat = 238""")
+
+          # Home live card title: cleaned channel name.
+          patch('Lume/Views/Home/HomeMediaItem.swift',
+          "        case let .live(stream): stream.name\n        }",
+          "        case let .live(stream): JULLChannelName.display(stream.name)\n        }")
+
+          # ============================================================
+          # 6. Search row: cleaned live name, Arabic kinds
+          # ============================================================
+          patch('Lume/Views/SearchResultRow.swift',
+          """        case let .liveStream(stream):
+                      stream.name""",
+          """        case let .liveStream(stream):
+                      JULLChannelName.display(stream.name)""")
+          patch('Lume/Views/SearchResultRow.swift',
+          """        case .liveStream:
+                      "Live"
+                  }""",
+          """        case .liveStream:
+                      "مباشر"
+                  }""")
+          patch('Lume/Views/SearchResultRow.swift',
+          """        switch result {
+                  case .movie:
+                      "Movie"
+                  case .series:
+                      "Series"
+                  case .liveStream:
+                      "Live TV"
+                  }""",
+          """        switch result {
+                  case .movie:
+                      "فيلم"
+                  case .series:
+                      "مسلسل"
+                  case .liveStream:
+                      "بث مباشر"
+                  }""")
+          patch('Lume/Views/SearchResultRow.swift',
+          """                    .foregroundStyle(.blue)""",
+          """                    .foregroundStyle(JULLDesign.champagne)""")
+
+          # ============================================================
+          # 7. Guide surfaces: cleaned channel names
+          # ============================================================
+          patch('Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift',
+          """    private var displayName: String {
+                  let kept = nameWords.filter { !isQualityWord($0) && $0 != "###" }""",
+          """    private var displayName: String {
+                  let kept = JULLChannelName.cleaned(name)
+                      .split(separator: " ").map(String.init)
+                      .filter { !isQualityWord($0) }""")
+          patch('Lume/Views/LiveTV/EPG/EPGHeroInfo.swift',
+          "                Text(channel.name)",
+          "                Text(verbatim: JULLChannelName.display(channel.name))")
+          patch('Lume/Views/LiveTV/EPG/EPGProgramDetailView.swift',
+          "                        Text(stream.name)",
+          "                        Text(verbatim: JULLChannelName.display(stream.name))")
+          patch('Lume/Views/LiveTV/EPG/EPGProgramDetailView.swift',
+          "            Text(stream.name)",
+          "            Text(verbatim: JULLChannelName.display(stream.name))")
+          patch('Lume/Views/LiveTV/EPG/EPGFrozenPanes.swift',
+          "            .accessibilityLabel(Text(entry.row.name))",
+          "            .accessibilityLabel(Text(verbatim: JULLChannelName.display(entry.row.name)))")
+          patch('Lume/Views/LiveTV/EPG/EPGProgramRows.swift',
+          "                    .accessibilityLabel(Text(row.name))",
+          "                    .accessibilityLabel(Text(verbatim: JULLChannelName.display(row.name)))")
+
+          # ============================================================
+          # 8. Sports + channel pickers: cleaned names (text only)
+          # ============================================================
+          for f in ['Lume/Views/Sports/TVGameDetailSheet.swift',
+                    'Lume/Views/Sports/TVGameDetailSections.swift',
+                    'Lume/Views/Sports/ChannelPickerSheet.swift']:
+              patch(f, "Text(verbatim: channel.stream.name)",
+                       "Text(verbatim: JULLChannelName.display(channel.stream.name))")
+          patch('Lume/Views/Player/TVPlayerPanels.swift',
+          "                    Text(channel.name)",
+          "                    Text(verbatim: JULLChannelName.display(channel.name))")
+          patch('Lume/Views/Player/TVChannelBrowserOverlay.swift',
+          "                    Text(channel.name)",
+          "                    Text(verbatim: JULLChannelName.display(channel.name))")
+          patch('Lume/Views/Player/MultiView/MultiViewChannelPickerTV.swift',
+          "                            Text(channel.name)",
+          "                            Text(verbatim: JULLChannelName.display(channel.name))")
+
+          print("design + names OK")
+
+          for f in ['Lume/Views/Sports/TVGameDetailSheet.swift',
+                    'Lume/Views/Sports/TVGameDetailSections.swift']:
+              patch(f, '.accessibilityLabel(Text("Watch on \\(channel.stream.name)"))',
+                       '.accessibilityLabel(Text(verbatim: "شاهد على \\(JULLChannelName.display(channel.stream.name))"))')
+          patch('Lume/Views/Sports/GameDetailSheet.swift',
+                '.accessibilityLabel(Text("Watch on \\(channel.stream.name)"))',
+                '.accessibilityLabel(Text(verbatim: "شاهد على \\(JULLChannelName.display(channel.stream.name))"))')
+          patch('Lume/Views/Sports/GameDetailSheet.swift',
+                '.accessibilityHint(Text("Watch on \\(channel.stream.name)"))',
+                '.accessibilityHint(Text(verbatim: "شاهد على \\(JULLChannelName.display(channel.stream.name))"))')
+
+
+          # ============================================================
+          # RTL rail exit: in Arabic the category rail sits on the RIGHT of
+          # the guide, but the exit machinery assumed LTR throughout — the
+          # rail search only looked left, the edge guide hugged the leading
+          # edge, and only a left heading could leave. Pressing right (toward
+          # the folders) was vetoed into virtual navigation, and Menu's
+          # hand-off found no rail. Make the exit side follow the rail's
+          # actual geometry, whichever side it is on.
+          # ============================================================
+          F = 'Lume/Views/LiveTV/EPG/EPGFocusStrip.swift'
+
+          # Edge guide: no fixed leading anchor; its frame follows the rail side.
+          patch(F,
+          """                addLayoutGuide(edgeGuide)
+                          edgeGuide.isEnabled = false
+                          NSLayoutConstraint.activate([
+                              edgeGuide.leadingAnchor.constraint(equalTo: leadingAnchor),
+                              edgeGuide.topAnchor.constraint(equalTo: topAnchor),
+                              edgeGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
+                              edgeGuide.widthAnchor.constraint(equalToConstant: 2)
+                          ])""",
+          """                addLayoutGuide(edgeGuide)
+                          edgeGuide.isEnabled = false
+                          // Pinned to whichever edge the rail sits beyond — left
+                          // in LTR, right in Arabic RTL. `refreshEdgeGuide`
+                          // toggles the side constraints when geometry resolves.
+                          edgeGuideLeft = edgeGuide.leftAnchor.constraint(equalTo: leftAnchor)
+                          edgeGuideRight = edgeGuide.rightAnchor.constraint(equalTo: rightAnchor)
+                          NSLayoutConstraint.activate([
+                              edgeGuideLeft,
+                              edgeGuide.topAnchor.constraint(equalTo: topAnchor),
+                              edgeGuide.bottomAnchor.constraint(equalTo: bottomAnchor),
+                              edgeGuide.widthAnchor.constraint(equalToConstant: 2)
+                          ])""")
+          patch(F,
+          """            private var exitsLeft = false""",
+          """            private var exitsLeft = false
+                      /// Which heading leaves toward the rail, from the rail's real
+                      /// side. `.left` until geometry says otherwise (LTR default).
+                      private var exitDirection: MoveCommandDirection = .left
+                      private var edgeGuideLeft: NSLayoutConstraint!
+                      private var edgeGuideRight: NSLayoutConstraint!""")
+          patch(F,
+          """            func setExitsLeft(_ exits: Bool) {
+                          exitsLeft = exits
+                          strip.exitsLeft = exits
+                          // On the hub the left sentinel yields to the edge guide so a
+                          // left move leaves; on a cell it stays as the interior veto.
+                          sentinels[.left]?.isFocusEnabled = !exits
+                          refreshEdgeGuide()
+                      }""",
+          """            func setExitsLeft(_ exits: Bool) {
+                          exitsLeft = exits
+                          strip.exitsLeft = exits
+                          refreshEdgeGuide()
+                      }
+
+                      /// On the hub the sentinel on the rail's side yields to the
+                      /// edge guide so a move toward the rail leaves; on a cell both
+                      /// stay as the interior veto.
+                      private func refreshSentinels() {
+                          sentinels[.left]?.isFocusEnabled = !(exitsLeft && exitDirection == .left)
+                          sentinels[.right]?.isFocusEnabled = !(exitsLeft && exitDirection == .right)
+                      }""")
+          patch(F,
+          """            func moveFocusToRail() {
+                          guard strip.isEngineFocused, let rail = railContainer() else { return }""",
+          """            func moveFocusToRail() {
+                          guard strip.isEngineFocused, let rail = railContainer()?.view else { return }""")
+          patch(F,
+          """                if strip.isEngineFocused, exitsLeft, let rail = railContainer() {
+                              edgeGuide.preferredFocusEnvironments = [rail]
+                              edgeGuide.isEnabled = true
+                          } else {
+                              edgeGuide.isEnabled = false
+                          }
+                      }""",
+          """                if let found = railContainer() {
+                              exitDirection = found.isRight ? .right : .left
+                              strip.exitDirection = exitDirection
+                          }
+                          refreshSentinels()
+                          // Hug the edge toward the rail.
+                          let hugRight = exitDirection == .right
+                          if edgeGuideRight.isActive != hugRight {
+                              edgeGuideLeft.isActive = !hugRight
+                              edgeGuideRight.isActive = hugRight
+                          }
+                          if strip.isEngineFocused, exitsLeft, let rail = railContainer()?.view {
+                              edgeGuide.preferredFocusEnvironments = [rail]
+                              edgeGuide.isEnabled = true
+                          } else {
+                              edgeGuide.isEnabled = false
+                          }
+                      }""")
+          patch(F,
+          """            /// The rail's container: the *leftmost* sibling lying wholly to the
+                      /// strip's left, across every ancestor level. Taking the smallest
+                      /// `minX` skips the guide's own channel column (a nearer left
+                      /// sibling) and reaches the rail outside the guide. Walked from the
+                      /// tree so the UIKit strip needs no direct reference to the SwiftUI
+                      /// rail; pointing a focus guide at the container (not a leaf) lets
+                      /// the engine descend and focus the rail's remembered category.
+                      /// Empty leaves are skipped: before tvOS 26 the rail's material
+                      /// fallback adds childless graphics and hit-testing views with the
+                      /// rail's exact frame ahead of it, and a guide aimed at one of
+                      /// those goes nowhere, so Left and Menu never reached the rail.
+                      private func railContainer() -> UIFocusEnvironment? {
+                          guard let window else { return nil }
+                          let stripFrame = strip.convert(strip.bounds, to: window)
+                          var best: UIView?
+                          var bestMinX = CGFloat.greatestFiniteMagnitude
+                          var node: UIView = self
+                          while let parent = node.superview {
+                              for sibling in parent.subviews where sibling !== node {
+                                  let frame = sibling.convert(sibling.bounds, to: window)
+                                  if frame.maxX <= stripFrame.minX + 1, frame.width > 100, frame.height > 100,
+                                     frame.minX < bestMinX, !sibling.subviews.isEmpty || sibling.canBecomeFocused
+                                  {
+                                      best = sibling
+                                      bestMinX = frame.minX
+                                  }
+                              }
+                              node = parent
+                          }
+                          return best
+                      }""",
+          """            /// The rail's container: the outermost large sibling lying
+                      /// wholly on the rail's side of the strip, across every
+                      /// ancestor level. The rail leads the screen HStack — left of
+                      /// the guide in LTR, right of it in Arabic RTL — so the side
+                      /// comes from the interface direction, never from reach (the
+                      /// timeline grid lies on the other side and out-reaches
+                      /// everything). Taking the extreme edge skips the guide's own
+                      /// panes (nearer siblings) and reaches the rail outside the
+                      /// guide. Walked from the tree so the UIKit strip needs no
+                      /// direct reference to the SwiftUI rail; pointing a focus
+                      /// guide at the container (not a leaf) lets the engine
+                      /// descend and focus the rail's remembered category. Empty
+                      /// leaves are skipped: before tvOS 26 the rail's material
+                      /// fallback adds childless graphics and hit-testing views
+                      /// with the rail's exact frame ahead of it, and a guide aimed
+                      /// at one of those goes nowhere, so the exit and Menu never
+                      /// reached the rail.
+                      private func railContainer() -> (view: UIFocusEnvironment, isRight: Bool)? {
+                          guard let window else { return nil }
+                          let isRight = UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft
+                          let stripFrame = strip.convert(strip.bounds, to: window)
+                          var best: UIView?
+                          var bestEdge = isRight ? -CGFloat.greatestFiniteMagnitude : CGFloat.greatestFiniteMagnitude
+                          var node: UIView = self
+                          while let parent = node.superview {
+                              for sibling in parent.subviews where sibling !== node {
+                                  let frame = sibling.convert(sibling.bounds, to: window)
+                                  guard frame.width > 100, frame.height > 100,
+                                        !sibling.subviews.isEmpty || sibling.canBecomeFocused
+                                  else { continue }
+                                  if isRight {
+                                      if frame.minX >= stripFrame.maxX - 1, frame.maxX > bestEdge {
+                                          best = sibling
+                                          bestEdge = frame.maxX
+                                      }
+                                  } else if frame.maxX <= stripFrame.minX + 1, frame.minX < bestEdge {
+                                      best = sibling
+                                      bestEdge = frame.minX
+                                  }
+                              }
+                              node = parent
+                          }
+                          return best.map { ($0, isRight) }
+                      }""")
+          patch(F,
+          """            /// Whether a left move leaves the guide (hub) or navigates (cell).
+                      var exitsLeft = false""",
+          """            /// Whether a move toward the rail leaves the guide (hub) or
+                      /// navigates (cell). Named for the LTR case it was built for.
+                      var exitsLeft = false
+                      /// The heading that leaves toward the rail: left in LTR, right
+                      /// in Arabic RTL where the folders sit on the right.
+                      var exitDirection: MoveCommandDirection = .left""")
+          patch(F,
+          """                // Left from the hub leaves the guide: allow the move so the
+                          // engine carries focus to the exit guide (→ the rail).
+                          if direction == .left, exitsLeft {""",
+          """                // Toward the rail from the hub leaves the guide: allow
+                          // the move so the engine carries focus to the exit guide
+                          // (→ the rail). Right in Arabic RTL, left in LTR.
+                          if direction == exitDirection, exitsLeft {""")
+
+          # Scroller: from the hub, the heading away from the rail enters the
+          # programmes. In RTL that is left; the timeline itself stays LTR.
+          G = 'Lume/Views/LiveTV/EPG/EPGGridScroller.swift'
+          patch(G,
+          """import SwiftData
+          import SwiftUI""",
+          """import SwiftData
+          import SwiftUI
+          #if os(tvOS)
+              import UIKit
+          #endif""")
+          patch(G,
+          """        private func moveFromChannel(rowIndex: Int, direction: MoveCommandDirection) {
+                      switch direction {
+                      case .left:
+                          // Filtered by decideMove: the engine exits to the rail.
+                          break
+                      case .right:
+                          landVirtualFocus(onRow: rowIndex)""",
+          """        private func moveFromChannel(rowIndex: Int, direction: MoveCommandDirection) {
+                      // The rail sits left of the guide in LTR and right of it in
+                      // Arabic RTL, so the heading that enters the programmes is
+                      // the one away from the rail; toward it, the strip exits.
+                      let entersProgrammes: MoveCommandDirection =
+                          UIApplication.shared.userInterfaceLayoutDirection == .rightToLeft ? .left : .right
+                      switch direction {
+                      case .left, .right:
+                          if direction == entersProgrammes {
+                              landVirtualFocus(onRow: rowIndex)
+                          }""")
+
+          print("rtl rail exit OK")
+          PYEOF_CLAUDEIPHONE
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
