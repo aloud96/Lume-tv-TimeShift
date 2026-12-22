@@ -1,5 +1,5 @@
 name: Build JULL tvOS + iOS IPA
-# JULL workflow v154: provider order only, commentator reset on channel change; under GitHub 500KB limit
+# JULL Claude polish 156
 
 on:
   workflow_dispatch:
@@ -7040,10 +7040,6 @@ jobs:
                       print(f'ANCHOR FAIL {path}: {old[:80]!r} count={s.count(old)}'); sys.exit(1)
                   s=s.replace(old,new)
               p.write_text(s); print('patched',path)
-          # Provider order exactly as synced: ignore saved alphabetical/
-          # newest choices and customOrder in provider lists. Stored
-          # values/data retained, only ignored; pinned JULL sections and
-          # favorite lists keep their own order.
           p=pathlib.Path('Lume/Models/SortOption.swift'); t=p.read_text()
           pat=re.compile(r'    func sort\(_ categories: \[Category\]\) -> \[Category\] \{.*?\n    \}', re.S)
           new=('    func sort(_ categories: [Category]) -> [Category] {\n'
@@ -7056,7 +7052,6 @@ jobs:
               t,n=pat.subn(r'\g<1>        [SortDescriptor(\\'+model+r'.num)]\n\g<2>',t,count=1)
               if n!=1: print('DESCRIPTOR FAIL',model); sys.exit(1)
           p.write_text(t); print('patched SortOption')
-          # Sort menus would offer choices that no longer reorder.
           patch('Lume/Views/Components/Library/LibraryToolbar.swift', [
             ('                ToolbarItem(placement: .automatic) {\n                    SortMenu(categorySortRaw: $categorySortRaw, contentSortRaw: $contentSortRaw)\n                }\n\n',''),
           ])
@@ -7077,8 +7072,6 @@ jobs:
             ('            if pictureMuted {\n                stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : 0.15\n                stadiumLevel = 0\n                playerVolume?.setLevel(0)\n            }', '            if pictureMuted {\n                pictureMuted = false\n                UserDefaults.standard.set(false, forKey: "jull.commentator.pictureMuted.v1")\n            }'),
             ('            Toggle("استئناف آخر معلّق تلقائياً عند فتح قناة مباشرة", isOn: $autoResume)\n                .font(.headline)\n                .lineLimit(2)\n                .fixedSize(horizontal: false, vertical: true)\n                .onChange(of: autoResume) { _, value in\n                    CommentatorMemory.autoResume = value\n                }\n', ''),
           ])
-          # Sibling failover/quality keep anchor key: only a real
-          # channel change resets the commentator.
           patch('Lume/Views/Player/FullScreenPlayerView.swift', [
             ('CommentatorOverlay(pictureKey: activeMedia.id, pictureName: activeMedia.title)',
              'CommentatorOverlay(pictureKey: activeMedia.qualityAnchorID ?? activeMedia.id, pictureName: activeMedia.title)'),
@@ -7086,6 +7079,139 @@ jobs:
           print('provider order + commentator reset applied')
           PYEOF_PROVIDER
 
+      - name: JULL Claude polish 156
+        run: |
+         python3 - <<'PYEOF_POLISH'
+         import pathlib,sys
+         def patch(path,pairs):
+             p=pathlib.Path(path);s=p.read_text()
+             for old, new in pairs:
+                 if s.count(old) != 1:
+                     print('ANCHOR FAIL', path, old[:70]); sys.exit(1)
+                 s = s.replace(old, new)
+             p.write_text(s)
+         for path, title in [('Settings/SettingsView', 'Settings'), ('Movies/MoviesView', 'Movies'), ('Series/SeriesView', 'Series'), ('Sports/SportsHubView', 'Sports')]:
+             patch(f'Lume/Views/{path}.swift', [(f'.platformNavigationTitle("{title}")', f'#if os(macOS)\n            .platformNavigationTitle("{title}")\n            #endif')])
+         patch('Lume/Views/Settings/SettingsView.swift', [('.foregroundStyle(JULLDesign.champagne)', '.font(.subheadline.weight(.semibold)).foregroundStyle(JULLDesign.textSecondary)')])
+         patch('Lume/Views/LiveTV/JULLDesignTokens.swift', [(
+             '    static func cleaned(_ raw: String) -> String {\n        var scalars = String.UnicodeScalarView()',
+             '''    static func cleaned(_ raw: String) -> String {
+                 let raisedFrom = "ᴬᴮᴰᴱᶠᴳᴴᴵᴶᴷᴸᴹᴺᴼᴾᴿˢᵀᵁⱽᵂ⁰¹²³⁴⁵⁶⁷⁸⁹"
+                 let raisedTo = Array("ABDEFGHIJKLMNOPRSTUVW0123456789")
+                 let raw = String(raw.map { ch in raisedFrom.firstIndex(of: ch).map { raisedTo[raisedFrom.distance(from: raisedFrom.startIndex, to: $0)] } ?? ch })
+                 var scalars = String.UnicodeScalarView()''')])
+         patch('Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift', [
+             ('''    private var qualityTag: String? {
+                 nameWords.first(where: isQualityWord).map {
+                     $0.trimmingCharacters(in: CharacterSet(charactersIn: "()[]{}-–—:"))
+                 }
+             }''',
+              '''    private var qualityTag: String? {
+                 guard let badge = ChannelQuality.badge(for: JULLChannelName.cleaned(name)) else { return nil }
+                 return ["UHD": "4K", "3840P": "4K", "2160P": "4K", "1080P": "FHD", "720P": "HD"][badge] ?? badge
+             }'''),
+             ('        return cleaned.isEmpty ? name : cleaned', '        if !cleaned.isEmpty { return cleaned }\n        return channelNumber > 0 ? "قناة \\(channelNumber)" : JULLChannelName.cleaned(name)'),
+             ('''            logo
+                     if channelNumber > 0 {
+                         Text(verbatim: "\\(channelNumber)")
+                             .font(.caption.bold().monospacedDigit())
+                             .foregroundStyle(isHub ? EPGColors.cardText : .secondary)
+                             .padding(.horizontal, 6)
+                             .padding(.vertical, 2)
+                             .background(.primary.opacity(0.08), in: Capsule())
+                     }
+                     VStack(alignment: .leading, spacing: 3) {''',
+              '            logo\n            VStack(alignment: .leading, spacing: 4) {'),
+             ('                    .lineLimit(metrics.channelNameLineLimit)\n                    .minimumScaleFactor(0.85)', '                    .lineLimit(metrics.channelNameLineLimit)\n                    .fixedSize(horizontal: false, vertical: true)'),
+             ('''                if let qualityTag {
+                             Text(qualityTag)
+                                 .font(.caption2.weight(.bold))
+                                 .foregroundStyle(isHub ? EPGColors.cardTextSecondary : .secondary)
+                                 .padding(.horizontal, 6)
+                                 .padding(.vertical, 1)
+                                 .background(.primary.opacity(isHub ? 0.18 : 0.10), in: Capsule())
+                         }''',
+              '''                HStack(spacing: 6) {
+                             if channelNumber > 0 {
+                                 Text(verbatim: "\\(channelNumber)").font(.caption.bold().monospacedDigit())
+                                     .foregroundStyle(isHub ? EPGColors.cardTextSecondary : .secondary)
+                             }
+                             if let qualityTag {
+                                 Text(verbatim: qualityTag).font(.caption.weight(.bold))
+                                     .foregroundStyle(isHub ? EPGColors.ink : JULLDesign.champagne)
+                                     .padding(.horizontal, 6).padding(.vertical, 1)
+                                     .background(isHub ? JULLDesign.champagne.opacity(0.35) : JULLDesign.surfaceRaised, in: Capsule())
+                             }
+                         }''')])
+         patch('Lume/Views/LiveTV/EPG/EPGComponents.swift', [
+             ('rowHeight: 74,', 'rowHeight: 80,'), ('channelColumnWidth: 172,', 'channelColumnWidth: 184,'), ('logoSide: 36,', 'logoSide: 44,'),
+             ('channelNameFont: .footnote.weight(.semibold),', 'channelNameFont: .system(size: 17, weight: .semibold),'),
+             ('channelNameLineLimit: 3,\n                logoSide: 44,', 'channelNameLineLimit: 2,\n                logoSide: 44,')])
+         patch('Lume/Views/Home/HomeHeroCarousel.swift', [
+             ('    @State private var currentID: String?',
+              '''    @Environment(\\.modelContext) private var modelContext
+             @Environment(\\.titleGroupStates) private var groupStates
+             @Environment(\\.hSize) private var hSize
+             @Environment(\\.vSize) private var vSize
+             @State private var currentID: String?'''),
+             ('    var body: some View {\n        GeometryReader { proxy in',
+              '''    var body: some View {
+                 heroLifecycle(Group {
+                     #if os(iOS)
+                         if hSize == .compact && vSize == .regular { compactHero } else { carouselBody }
+                     #else
+                         carouselBody
+                     #endif
+                 })
+             }
+             private var carouselBody: some View {
+                 GeometryReader { proxy in'''),
+             ('        .frame(height: heroHeight)\n        .onAppear {',
+              '''        .frame(height: heroHeight)
+             }
+             @ViewBuilder
+             private func heroLifecycle<Content: View>(_ content: Content) -> some View {
+                 content
+                 .onAppear {'''),
+             ('    /// Warms the cache for the slides on either side so they appear instantly.',
+              '''    @ViewBuilder
+             private var compactHero: some View {
+                 if let hero = displayedHero {
+                     VStack(alignment: .leading, spacing: 8) {
+                         compactPoster(hero).simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in
+                             if value.translation.width < -40 { advance() }
+                             if value.translation.width > 40 { retreat() }
+                         })
+                         Text(hero.title).font(.system(size: 28, weight: .bold)).foregroundStyle(JULLDesign.text).lineLimit(2)
+                             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                         Text(hero.overview.isEmpty ? " " : hero.overview).font(.system(size: 15)).foregroundStyle(JULLDesign.textSecondary)
+                             .lineLimit(2).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+                         if !hero.heroRatings.isEmpty { JULLHeroRatingsRow(ratings: Array(hero.heroRatings.prefix(3)), scale: 0.92) }
+                         compactDetailsButton(hero).heroFavoriteMenu(hero, in: modelContext, groupStates: groupStates)
+                         pageIndicator.frame(maxWidth: .infinity, alignment: .center)
+                     }
+                     .padding(.horizontal, 16).frame(maxWidth: .infinity, alignment: .leading).opacity(infoOpacity)
+                 }
+             }
+             @ViewBuilder
+             private func compactPoster(_ hero: HeroItem) -> some View {
+                 let poster = Color.clear.aspectRatio(0.8, contentMode: .fit).overlay { HeroBackdrop(url: hero.imageURL) }
+                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                 compactLink(hero) { poster }
+             }
+             @ViewBuilder
+             private func compactLink<Label: View>(_ hero: HeroItem, @ViewBuilder label: () -> Label) -> some View {
+                 if let movie = hero.movie { NavigationLink(value: movie, label: label).buttonStyle(.plain) }
+                 else if let series = hero.series { NavigationLink(value: series, label: label).buttonStyle(.plain) }
+             }
+             @ViewBuilder
+             private func compactDetailsButton(_ hero: HeroItem) -> some View {
+                 let label = Label("التفاصيل", systemImage: "info.circle").font(.system(size: 17, weight: .semibold)).foregroundStyle(JULLDesign.ink)
+                     .frame(maxWidth: .infinity, minHeight: 50).background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                 compactLink(hero) { label }
+             }
+             /// Warms the cache for the slides on either side so they appear instantly.''')])
+         PYEOF_POLISH
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
