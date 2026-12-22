@@ -1,5 +1,5 @@
 name: Build JULL tvOS + iOS IPA
-# JULL slim workflow v152b: tvOS scrollContentBackground guard; comments stripped for GitHub 500KB limit
+# JULL workflow v154: provider order only, commentator reset on channel change; under GitHub 500KB limit
 
 on:
   workflow_dispatch:
@@ -7028,6 +7028,64 @@ jobs:
               p.write_text(s)
           print("CLAUDE COMPLETE STEP OK")
           PYEOF_CLAUDECOMPLETE
+      - name: JULL provider order and commentator reset on channel change
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_PROVIDER'
+          import pathlib, re, sys
+          def patch(path, pairs):
+              p=pathlib.Path(path); s=p.read_text()
+              for old,new in pairs:
+                  if s.count(old)!=1:
+                      print(f'ANCHOR FAIL {path}: {old[:80]!r} count={s.count(old)}'); sys.exit(1)
+                  s=s.replace(old,new)
+              p.write_text(s); print('patched',path)
+          # Provider order exactly as synced: ignore saved alphabetical/
+          # newest choices and customOrder in provider lists. Stored
+          # values/data retained, only ignored; pinned JULL sections and
+          # favorite lists keep their own order.
+          p=pathlib.Path('Lume/Models/SortOption.swift'); t=p.read_text()
+          pat=re.compile(r'    func sort\(_ categories: \[Category\]\) -> \[Category\] \{.*?\n    \}', re.S)
+          new=('    func sort(_ categories: [Category]) -> [Category] {\n'
+               '        categories.sorted(by: { (lhs: Category, rhs: Category) -> Bool in\n'
+               '            lhs.sortOrder < rhs.sortOrder\n        })\n    }')
+          t,n=pat.subn(new,t,count=1)
+          if n!=1: print('SORT FAIL'); sys.exit(1)
+          for model in ['Movie','Series','LiveStream']:
+              pat=re.compile(r'(    var (?:movie|series|liveStream)Descriptors: \[SortDescriptor<'+model+r'>\] \{\n)        switch self \{.*?\n        \}\n(    \})', re.S)
+              t,n=pat.subn(r'\g<1>        [SortDescriptor(\\'+model+r'.num)]\n\g<2>',t,count=1)
+              if n!=1: print('DESCRIPTOR FAIL',model); sys.exit(1)
+          p.write_text(t); print('patched SortOption')
+          # Sort menus would offer choices that no longer reorder.
+          patch('Lume/Views/Components/Library/LibraryToolbar.swift', [
+            ('                ToolbarItem(placement: .automatic) {\n                    SortMenu(categorySortRaw: $categorySortRaw, contentSortRaw: $contentSortRaw)\n                }\n\n',''),
+          ])
+          patch('Lume/Views/Components/Library/CategoryContentGrid.swift', [
+            ('            .toolbar {\n                ToolbarItem(placement: .automatic) {\n                    ContentSortMenu(sortRaw: $sortRaw)\n                }\n            }\n',''),
+          ])
+          patch('Lume/Views/Player/CommentatorOverlay.swift', [
+            ('            predicate: #Predicate<LiveStream> { $0.categoryId == cid && !$0.isHidden }\n        )',
+             '            predicate: #Predicate<LiveStream> { $0.categoryId == cid && !$0.isHidden },\n            sortBy: [SortDescriptor(\\.num)]\n        )'),
+            ('        categoryChannels = fetched.sorted { $0.name < $1.name }','        categoryChannels = fetched'),
+            ('        channelName = nil\n        currentURL = nil\n        offsetSeconds = 0\n        isPlaying = false\n        videoArmed = false',
+             '        channelName = nil\n        currentURL = nil\n        fallbackURL = nil\n        externalBaseURL = nil\n        isExternalSource = false\n        offsetSeconds = 0\n        measuredDelaySeconds = 0\n        diagnosticText = ""\n        silentSince = nil\n        pauseStartedAt = nil\n        hasPlayedOnce = false\n        playStrategy = 0\n        isPlaying = false\n        videoArmed = false'),
+            ('        .onChange(of: controller.isActive) { _, active in\n            chrome.commentatorActive = active\n        }',
+             '        .onChange(of: controller.isActive) { _, active in\n            chrome.commentatorActive = active\n        }\n        .onChange(of: pictureKey) { oldKey, newKey in\n            guard !oldKey.isEmpty, oldKey != newKey else { return }\n            resetCommentatorForChannelChange()\n        }'),
+            ('    private func restoreStadiumVolume() {',
+             '    private func resetCommentatorForChannelChange() {\n        cancelPicturePause(resume: true)\n        controller.stop()\n        eventMarkCommentator = nil\n        eventMarkPicture = nil\n        smartSyncMessage = nil\n        appliedMemoryNote = nil\n        if pictureMuted {\n            pictureMuted = false\n            UserDefaults.standard.set(false, forKey: "jull.commentator.pictureMuted.v1")\n        }\n        stadiumLevel = stadiumBeforeMute > 0 ? stadiumBeforeMute : 0.15\n        let hadLevel = levelBeforeCommentator != nil\n        restoreStadiumVolume()\n        if !hadLevel { playerVolume?.setLevel(stadiumLevel) }\n        showPanel = false\n        chrome.panelOpen = false\n        chrome.commentatorActive = false\n        autoResume = false\n        CommentatorMemory.autoResume = false\n    }\n\n    private func restoreStadiumVolume() {'),
+            ('            recents = CommentatorMemory.recents\n            if autoResume, !controller.isActive, let last = recents.first {\n                pickRecent(last)\n                showPanel = false\n            }', '            recents = CommentatorMemory.recents\n            autoResume = false\n            CommentatorMemory.autoResume = false'),
+            ('            if pictureMuted {\n                stadiumBeforeMute = stadiumLevel > 0 ? stadiumLevel : 0.15\n                stadiumLevel = 0\n                playerVolume?.setLevel(0)\n            }', '            if pictureMuted {\n                pictureMuted = false\n                UserDefaults.standard.set(false, forKey: "jull.commentator.pictureMuted.v1")\n            }'),
+            ('            Toggle("استئناف آخر معلّق تلقائياً عند فتح قناة مباشرة", isOn: $autoResume)\n                .font(.headline)\n                .lineLimit(2)\n                .fixedSize(horizontal: false, vertical: true)\n                .onChange(of: autoResume) { _, value in\n                    CommentatorMemory.autoResume = value\n                }\n', ''),
+          ])
+          # Sibling failover/quality keep anchor key: only a real
+          # channel change resets the commentator.
+          patch('Lume/Views/Player/FullScreenPlayerView.swift', [
+            ('CommentatorOverlay(pictureKey: activeMedia.id, pictureName: activeMedia.title)',
+             'CommentatorOverlay(pictureKey: activeMedia.qualityAnchorID ?? activeMedia.id, pictureName: activeMedia.title)'),
+          ])
+          print('provider order + commentator reset applied')
+          PYEOF_PROVIDER
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
