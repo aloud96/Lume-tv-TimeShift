@@ -1,3 +1,4 @@
-# JULL build trigger
+JULL build trigger
 
-Retriggered 2026-12-17 after GitHub runner cancellations on runs 103-105 (Anis, remote, mute button).
+Fresh run requested 2026-12-22 03:27 Asia/Riyadh after build 145 found no macOS runner.
+Workflow fingerprint: ebef90cd
