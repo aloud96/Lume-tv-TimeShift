@@ -6853,6 +6853,669 @@ jobs:
           print("rtl rail exit OK")
           PYEOF_CLAUDEIPHONE
 
+      - name: JULL Claude design iPhone wide identity and sync fix
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CLAUDEWIDE'
+          import pathlib, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # ============================================================
+          # 1. Tokens: phone-wide Claude identity modifier
+          # ============================================================
+          T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
+          patch(T,
+          """    @ViewBuilder
+              func jullCanvasBackground() -> some View {
+                  #if os(iOS)
+                      background(JULLDesign.canvas.ignoresSafeArea())
+                  #else
+                      self
+                  #endif
+              }
+          }""",
+          """    @ViewBuilder
+              func jullCanvasBackground() -> some View {
+                  #if os(iOS)
+                      background(JULLDesign.canvas.ignoresSafeArea())
+                  #else
+                      self
+                  #endif
+              }
+
+              /// The Claude identity across the whole phone app: black room,
+              /// champagne accent, dark scheme so system surfaces (lists, tab
+              /// bar, sheets) sit on the same canvas instead of system gray.
+              /// iOS only; tvOS and macOS keep their own appearance.
+              @ViewBuilder
+              func jullClaudePhone() -> some View {
+                  #if os(iOS)
+                      self
+                          .preferredColorScheme(.dark)
+                          .tint(JULLDesign.champagne)
+                          .background(JULLDesign.canvas.ignoresSafeArea())
+                  #else
+                      self
+                  #endif
+              }
+          }""")
+
+          # ============================================================
+          # 2. Apply identity at the phone tab root
+          # ============================================================
+          M = 'Lume/Views/MainTabView.swift'
+          patch(M,
+          """            .onChange(of: ScreenOccupancy.shared.blockingSheetIsVisible) { _, isVisible in""",
+          """            .jullClaudePhone()
+                      .onChange(of: ScreenOccupancy.shared.blockingSheetIsVisible) { _, isVisible in""")
+
+          # ============================================================
+          # 3. Home: black canvas behind the phone scroll
+          # ============================================================
+          H = 'Lume/Views/Home/HomeView.swift'
+          patch(H,
+          """                        .browseActivity()
+                                  .scrollIndicators(.hidden)""",
+          """                        .browseActivity()
+                                  .jullCanvasBackground()
+                                  .scrollIndicators(.hidden)""")
+
+          # ============================================================
+          # 4. Movies / Series: twin-bar header, black canvas, inline title
+          # ============================================================
+          for path, title, first_row in [
+              ('Lume/Views/Movies/MoviesView.swift', 'الأفلام', 'MovieCollectionRow(kind: .recentlyWatched'),
+              ('Lume/Views/Series/SeriesView.swift', 'المسلسلات', 'SeriesCollectionRow(kind: .recentlyWatched'),
+          ]:
+              patch(path,
+              f"""                        LazyVStack(alignment: .leading, spacing: 24, pinnedViews: []) {{
+                                      {first_row}""",
+              f"""                        LazyVStack(alignment: .leading, spacing: 24, pinnedViews: []) {{
+                                      #if os(iOS)
+                                          JULLScreenHeader(title: "{title}")
+                                              .padding(.horizontal, 16)
+                                      #endif
+                                      {first_row}""")
+              patch(path,
+              """                    .browseActivity()
+                          }
+                      }
+                      .platformNavigationTitle(""",
+              """                    .browseActivity()
+                              .jullCanvasBackground()
+                          }
+                      }
+                      .platformNavigationTitle(""")
+
+          # ============================================================
+          # 5. Sports: header, black canvas, card hairline (no glass)
+          # ============================================================
+          S = 'Lume/Views/Sports/SportsHubView.swift'
+          patch(S,
+          """            VStack(spacing: 0) {
+                          Picker("Range", selection: $segment) {""",
+          """            VStack(spacing: 0) {
+                          #if os(iOS)
+                              JULLScreenHeader(title: "الرياضة")
+                                  .padding(.horizontal, 16)
+                                  .padding(.top, 8)
+                                  .padding(.bottom, 12)
+                          #endif
+                          Picker("Range", selection: $segment) {""")
+          patch(S,
+          """            .task(id: resolveKey(fixtures)) { await runResolve(fixtures) }""",
+          """            .jullCanvasBackground()
+                      .task(id: resolveKey(fixtures)) { await runResolve(fixtures) }""")
+
+          F = 'Lume/Views/Sports/FixtureCard.swift'
+          patch(F,
+          """        .background(gradient, in: RoundedRectangle(cornerRadius: 16))
+                  .glassEffectCompat(.regular, in: RoundedRectangle(cornerRadius: 16))
+                  .contentShape(RoundedRectangle(cornerRadius: 16))""",
+          """        .background(gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                  .overlay {
+                      RoundedRectangle(cornerRadius: 20, style: .continuous)
+                          .stroke(JULLDesign.hairline, lineWidth: 1)
+                  }
+                  .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))""")
+          # Event title / subtitle never truncate to one line.
+          patch(F,
+          """                    Text(verbatim: fixture.eventTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)""",
+          """                    Text(verbatim: fixture.eventTitle).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)""")
+          patch(F,
+          """                        Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)""",
+          """                        Text(verbatim: subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2).fixedSize(horizontal: false, vertical: true)""")
+
+          # ============================================================
+          # 6. Settings (phone): black list, surface rows, twin-bar header,
+          #    champagne icons, wrapping values
+          # ============================================================
+          SV = 'Lume/Views/Settings/SettingsView.swift'
+          patch(SV,
+          """            NavigationStack(path: $path) {
+                          List {
+                              ForEach(SettingsCategory.grouped(hasConnectedServices: hasConnectedServices), id: \\.group) { entry in""",
+          """            NavigationStack(path: $path) {
+                          List {
+                              #if os(iOS)
+                                  Section {
+                                      JULLScreenHeader(title: "الإعدادات")
+                                          .listRowBackground(Color.clear)
+                                          .listRowSeparator(.hidden)
+                                          .listRowInsets(EdgeInsets(top: 8, leading: 4, bottom: 4, trailing: 4))
+                                  }
+                              #endif
+                              ForEach(SettingsCategory.grouped(hasConnectedServices: hasConnectedServices), id: \\.group) { entry in""")
+          patch(SV,
+          """                        } header: {
+                                      if let title = entry.group.title {
+                                          Text(title)
+                                      }
+                                  }""",
+          """                        } header: {
+                                      if let title = entry.group.title {
+                                          Text(title)
+                                              .foregroundStyle(JULLDesign.champagne)
+                                      }
+                                  }""")
+          patch(SV,
+          """                #if os(macOS)
+                          .listStyle(.inset(alternatesRowBackgrounds: true))""",
+          """                #if os(iOS)
+                          .scrollContentBackground(.hidden)
+                          .background(JULLDesign.canvas.ignoresSafeArea())
+                          .listRowBackground(JULLDesign.surface)
+                          #endif
+                          #if os(macOS)
+                          .listStyle(.inset(alternatesRowBackgrounds: true))""")
+
+          SC = 'Lume/Views/Settings/SettingsCategory.swift'
+          patch(SC,
+          """            HStack {
+                          Label(category.title, systemImage: category.systemImage)
+                          Spacer(minLength: 8)
+                          if showsBadge {
+                              SyncSettingsBadge()
+                          }
+                          if let value {
+                              value
+                                  .foregroundStyle(.secondary)
+                                  .lineLimit(1)
+                          }
+                      }""",
+          """            HStack(spacing: 12) {
+                          Image(systemName: category.systemImage)
+                              .foregroundStyle(JULLDesign.champagne)
+                              .frame(width: 28)
+                          Text(category.title)
+                              .foregroundStyle(JULLDesign.text)
+                              .lineLimit(2)
+                              .fixedSize(horizontal: false, vertical: true)
+                          Spacer(minLength: 8)
+                          if showsBadge {
+                              SyncSettingsBadge()
+                          }
+                          if let value {
+                              value
+                                  .foregroundStyle(JULLDesign.textSecondary)
+                                  .lineLimit(2)
+                                  .multilineTextAlignment(.trailing)
+                                  .fixedSize(horizontal: false, vertical: true)
+                          }
+                      }
+                      .padding(.vertical, 4)""")
+
+          # ============================================================
+          # 7. Sync theme: visible buttons, champagne ring, western grouped
+          #    numbers that never reverse or truncate, slogan always shown
+          # ============================================================
+          SY = 'Lume/Views/Components/Library/JULLSyncExperience.swift'
+          # Western digits with grouping, isolated from RTL bidi reordering.
+          patch(SY,
+          """        // تجميع الأرقام الطويلة بفواصل للقراءة من بعيد.
+                  return text.split(separator: " ").map { part in
+                      if let number = Int(part), number >= 1000 {
+                          return number.formatted(.number.grouping(.automatic))
+                      }
+                      return String(part)
+                  }.joined(separator: " ")""",
+          """        // تجميع الأرقام الطويلة بفواصل غربية دائماً: الأرقام العربية
+                  // المشرقية تنعكس داخل نص RTL وتُقصّ، والتصميم أرقامه غربية.
+                  let grouped = text.split(separator: " ").map { part in
+                      if let number = Int(part), number >= 1000 {
+                          return number.formatted(
+                              .number.grouping(.automatic).locale(Locale(identifier: "en_US_POSIX"))
+                          )
+                      }
+                      return String(part)
+                  }.joined(separator: " ")
+                  // عزل اتجاهي حتى لا يعيد RTL ترتيب «57,655 من 57,655».
+                  return "\\u{2066}\\(grouped)\\u{2069}\"""")
+          # Ring: champagne while syncing, slogan under the ring too so it is
+          # never cropped inside a small circle.
+          patch(SY,
+          """    private var ringTint: Color {
+                  switch phase {
+                  case .syncing: .white""",
+          """    private var ringTint: Color {
+                  switch phase {
+                  case .syncing: JULLDesign.champagne""")
+          patch(SY,
+          """            VStack(spacing: 8) {
+                          ringCentre
+                          if phase == .syncing {
+                              Text("اربط الحزام جالسين نقلع ⚡️")
+                                  .font(.callout.weight(.semibold))
+                                  .multilineTextAlignment(.center)
+                                  .padding(.horizontal, 44)
+                          }
+                      }""",
+          """            VStack(spacing: 8) {
+                          JULLTwinBar(height: 26)
+                          ringCentre
+                          if phase == .syncing {
+                              Text("اربط الحزام جالسين نقلع ⚡️")
+                                  .font(.callout.weight(.semibold))
+                                  .foregroundStyle(JULLDesign.champagne)
+                                  .multilineTextAlignment(.center)
+                                  .padding(.horizontal, 36)
+                          }
+                      }""")
+          # Buttons: explicit white/black primary (the empty white pill was a
+          # white label on a white prominent button), surface secondary.
+          patch(SY,
+          """                if let onClose {
+                              Button("المتابعة في الخلفية") { onClose() }
+                                  .buttonStyle(.borderedProminent)
+                                  .controlSize(.large)
+                          }
+                          if let onStop {
+                              Button("إيقاف المزامنة", role: .destructive) { onStop() }
+                                  .buttonStyle(.bordered)
+                          }""",
+          """                if let onClose {
+                              Button("المتابعة في الخلفية") { onClose() }
+                                  .font(.headline)
+                                  .foregroundStyle(JULLDesign.ink)
+                                  .padding(.horizontal, 28)
+                                  .padding(.vertical, 14)
+                                  .background(Color.white, in: Capsule())
+                          }
+                          if let onStop {
+                              Button("إيقاف المزامنة", role: .destructive) { onStop() }
+                                  .font(.body.weight(.semibold))
+                                  .foregroundStyle(JULLDesign.live)
+                                  .padding(.horizontal, 24)
+                                  .padding(.vertical, 12)
+                                  .background(JULLDesign.surfaceRaised, in: Capsule())
+                          }""")
+          patch(SY,
+          """                if let onRetry {
+                              Button("حاول مجدداً") { onRetry() }
+                                  .buttonStyle(.borderedProminent)
+                                  .controlSize(.large)
+                          }
+                          if let onClose {
+                              Button("إغلاق") { onClose() }
+                                  .buttonStyle(.bordered)
+                          }""",
+          """                if let onRetry {
+                              Button("حاول مجدداً") { onRetry() }
+                                  .font(.headline)
+                                  .foregroundStyle(JULLDesign.ink)
+                                  .padding(.horizontal, 28)
+                                  .padding(.vertical, 14)
+                                  .background(Color.white, in: Capsule())
+                          }
+                          if let onClose {
+                              Button("إغلاق") { onClose() }
+                                  .font(.body.weight(.semibold))
+                                  .foregroundStyle(JULLDesign.text)
+                                  .padding(.horizontal, 24)
+                                  .padding(.vertical, 12)
+                                  .background(JULLDesign.surfaceRaised, in: Capsule())
+                          }""")
+          patch(SY,
+          """                if let onClose {
+                              Button("تم") { onClose() }
+                                  .buttonStyle(.borderedProminent)
+                                  .controlSize(.large)
+                          }""",
+          """                if let onClose {
+                              Button("تم") { onClose() }
+                                  .font(.headline)
+                                  .foregroundStyle(JULLDesign.ink)
+                                  .padding(.horizontal, 28)
+                                  .padding(.vertical, 14)
+                                  .background(Color.white, in: Capsule())
+                          }""")
+          # Steps: detail on its own full-width line, never truncated.
+          patch(SY,
+          """                HStack(spacing: 14) {
+                              stepIcon(progress.state(for: step), step: step)
+                                  .frame(width: 34)
+                              Text(JULLSyncText.stepTitle(step))
+                                  .font(.body.weight(progress.state(for: step) == .active ? .semibold : .regular))
+                                  .foregroundStyle(progress.state(for: step) == .pending ? .secondary : .primary)
+                              Spacer(minLength: 12)
+                              let detail = JULLSyncText.detail(progress.detail(for: step))
+                              if !detail.isEmpty {
+                                  Text(verbatim: detail)
+                                      .foregroundStyle(.secondary)
+                                      .monospacedDigit()
+                                      .lineLimit(1)
+                              }
+                          }""",
+          """                HStack(alignment: .top, spacing: 14) {
+                              stepIcon(progress.state(for: step), step: step)
+                                  .frame(width: 34)
+                              VStack(alignment: .leading, spacing: 3) {
+                                  Text(JULLSyncText.stepTitle(step))
+                                      .font(.body.weight(progress.state(for: step) == .active ? .semibold : .regular))
+                                      .foregroundStyle(progress.state(for: step) == .pending ? JULLDesign.textSecondary : JULLDesign.text)
+                                      .lineLimit(2)
+                                      .fixedSize(horizontal: false, vertical: true)
+                                  let detail = JULLSyncText.detail(progress.detail(for: step))
+                                  if !detail.isEmpty {
+                                      Text(verbatim: detail)
+                                          .font(.subheadline)
+                                          .foregroundStyle(JULLDesign.textSecondary)
+                                          .monospacedDigit()
+                                          .lineLimit(2)
+                                          .fixedSize(horizontal: false, vertical: true)
+                                  }
+                              }
+                              Spacer(minLength: 0)
+                          }""")
+          patch(SY,
+          """        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+              }""",
+          """        .background(JULLDesign.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                  .overlay {
+                      RoundedRectangle(cornerRadius: 20, style: .continuous)
+                          .stroke(JULLDesign.hairline, lineWidth: 1)
+                  }
+              }""")
+          patch(SY,
+          """            Image(systemName: "lightbulb.fill")
+                          .foregroundStyle(.yellow)""",
+          """            JULLTwinBar(height: 20)
+                          .padding(.top, 2)""")
+          patch(SY,
+          """        .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16, style: .continuous))""",
+          """        .background(JULLDesign.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                  .overlay {
+                      RoundedRectangle(cornerRadius: 16, style: .continuous)
+                          .stroke(JULLDesign.hairline, lineWidth: 1)
+                  }""")
+          # Live sync mini view: champagne ring.
+          patch(SY,
+          """                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)
+                              .foregroundStyle(.white)""",
+          """                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)
+                              .foregroundStyle(JULLDesign.champagne)""")
+
+          # ============================================================
+          # 8. Poster cards: Claude placeholder, champagne progress, text
+          # ============================================================
+          for path, name_expr in [
+              ('Lume/Views/Components/Cards/MovieCardView.swift', 'Text(movie.name)'),
+              ('Lume/Views/Components/Cards/SeriesCardView.swift', None),
+          ]:
+              s = (ROOT/path).read_text()
+              patch(path, "Color.gray.opacity(0.3)", "JULLDesign.surfaceRaised", count=s.count("Color.gray.opacity(0.3)"))
+              if ".tint(.blue)" in s:
+                  patch(path, ".tint(.blue)", ".tint(JULLDesign.champagne)")
+
+          # ============================================================
+          # 9. Details (phone): black canvas instead of system background
+          # ============================================================
+          for path in ['Lume/Views/Movies/MovieDetailView.swift', 'Lume/Views/Series/SeriesDetailView.swift']:
+              s = (ROOT/path).read_text()
+              if "Color(uiColor: .systemBackground)" in s:
+                  patch(path, "Color(uiColor: .systemBackground)", "Color.black")
+
+          print("Claude iPhone wide step applied")
+          PYEOF_CLAUDEWIDE
+
+      - name: JULL Claude design complete surfaces
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CLAUDECOMPLETE'
+          import pathlib, re, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  def shift(t, n):
+                      lines = t.split('\n')
+                      out = [lines[0]]
+                      for l in lines[1:]:
+                          if not l.strip(): out.append(l)
+                          elif n >= 0: out.append(' ' * n + l)
+                          else: out.append(l[-n:] if l.startswith(' ' * (-n)) else l)
+                      return '\n'.join(out)
+                  for n in range(-12, 24, 2):
+                      if n and s.count(shift(old, n)) == count:
+                          old, new = shift(old, n), shift(new, n); break
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:90]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # 1. Shared Claude surface/list modifiers (iOS + tvOS identity;
+          #    macOS/visionOS keep system appearance and adaptive text).
+          T = 'Lume/Views/LiveTV/JULLDesignTokens.swift'
+          patch(T, """    @ViewBuilder
+              func jullClaudePhone() -> some View {""",
+          """    /// Claude surface for any browse/settings/detail screen: black
+              /// room, champagne accent, dark scheme on phone and TV so system
+              /// lists, sheets and pickers share the identity. Player and
+              /// commentator column never use this.
+              @ViewBuilder
+              func jullClaudeSurface() -> some View {
+                  #if os(iOS) || os(tvOS)
+                      self
+                          .preferredColorScheme(.dark)
+                          .tint(JULLDesign.champagne)
+                          .background(JULLDesign.canvas.ignoresSafeArea())
+                  #else
+                      self
+                  #endif
+              }
+
+              /// Claude list: black canvas, surface rows, no system gray.
+              @ViewBuilder
+              func jullClaudeList() -> some View {
+                  #if os(iOS) || os(tvOS)
+                      self
+                          .scrollContentBackground(.hidden)
+                          .listRowBackground(JULLDesign.surface)
+                          .jullClaudeSurface()
+                  #else
+                      self
+                  #endif
+              }
+
+              @ViewBuilder
+              func jullClaudePhone() -> some View {""")
+
+          # Canvas modifier now also on tvOS (home/movies/series roots).
+          patch(T, """    func jullCanvasBackground() -> some View {
+                  #if os(iOS)""",
+          """    func jullCanvasBackground() -> some View {
+                  #if os(iOS) || os(tvOS)""")
+
+          # 2. Appearance honesty: Claude identity is black by design, so the
+          #    System/Light picker no longer pretends to work on iPhone. The
+          #    stored value is left untouched; accent/theme controls remain.
+          SP = 'Lume/Views/Settings/SettingsPages.swift'
+          patch(SP, """                Section {
+                      Picker("Appearance", selection: $appearanceRaw) {
+                          ForEach(AppAppearance.allCases) { appearance in
+                              Text(appearance.title).tag(appearance.rawValue)
+                          }
+                      }
+                      .pickerStyle(.inline)
+                      .labelsHidden()
+                  } footer: {
+                      Text("Follow the device appearance, or keep JULL always in Dark or Light Mode.")
+                  }""",
+          """                Section {
+                      HStack(spacing: 12) {
+                          JULLTwinBar(height: 24)
+                          VStack(alignment: .leading, spacing: 4) {
+                              Text(verbatim: "هوية JULL داكنة")
+                                  .font(.body.weight(.semibold))
+                                  .foregroundStyle(JULLDesign.text)
+                              Text(verbatim: "تصميم JULL أسود بشريطي ذهب، فلا يوجد مظهر فاتح. اختيارك السابق محفوظ ولا يُحذف.")
+                                  .font(.footnote)
+                                  .foregroundStyle(JULLDesign.textSecondary)
+                                  .fixedSize(horizontal: false, vertical: true)
+                          }
+                      }
+                      .padding(.vertical, 4)
+                  }""")
+          patch('Lume/Views/Settings/SettingsView.swift',
+                'Text((AppAppearance(rawValue: appearanceRaw) ?? .defaultValue).title)',
+                'Text(verbatim: "داكن")')
+
+          # 3. Every settings sub-page + downloads list joins the identity.
+          #    Insert before each navigation-title chain link in Settings and
+          #    Downloads; anchors counted so a drift fails loudly.
+          total = 0
+          for base in ['Lume/Views/Settings', 'Lume/Views/Downloads']:
+              for p in sorted((ROOT/base).rglob('*.swift')):
+                  s = p.read_text()
+                  s2, n = re.subn(r'(?m)^([ ]*)\.platformNavigationTitle\(',
+                                  r'\1.jullClaudeList()\n\1.platformNavigationTitle(', s)
+                  if n:
+                      p.write_text(s2); total += n
+          print(f"settings/downloads lists restyled: {total}")
+          if total < 30:
+              print("ANCHOR FAIL too few settings lists"); sys.exit(1)
+
+          # 4. Search + login/first-launch + sync setup surfaces.
+          patch('Lume/Views/SearchView.swift',
+                "            .task(id: searchText) {",
+                "            .jullClaudeList()\n            .task(id: searchText) {")
+          patch('Lume/Views/LoginView.swift',
+                '                .navigationTitle("Add Playlist")',
+                '                .jullClaudeList()\n                .navigationTitle("Add Playlist")')
+          patch('Lume/Views/Sync/SyncSetupView.swift',
+                "        .alert(",
+                "        .jullClaudeSurface()\n        .alert(")
+          patch('Lume/Views/Sync/TVSyncSetupView.swift',
+                "            .tvSettingsBackground()\n            .fullScreenCover(isPresented: $showJULLTransfer)",
+                "            .jullClaudeSurface()\n            .tvSettingsBackground()\n            .fullScreenCover(isPresented: $showJULLTransfer)")
+
+          # 5. Details layout (not only backdrop): twin bar above title,
+          #    title wraps 3 lines without shrink, tagline 2 lines,
+          #    section headers with twin bar, backdrop placeholder surface.
+          D = 'Lume/Views/Components/Detail/MediaDetailComponents.swift'
+          patch(D, "Rectangle().fill(Color.gray.opacity(0.25))",
+                "Rectangle().fill(JULLDesign.surface)", count=4)
+          patch(D, """            VStack(alignment: .leading, spacing: 6) {
+                  TitleLogo(url: logoURL, title: title, maxWidth: 340, maxHeight: 96) {
+                      Text(title)
+                          .font(.largeTitle.weight(.heavy))
+                          .foregroundStyle(.white)
+                          .lineLimit(2)
+                          .minimumScaleFactor(0.6)
+                          .shadow(radius: 8)
+                  }""",
+          """            VStack(alignment: .leading, spacing: 6) {
+                  JULLTwinBar(height: 26)
+                  TitleLogo(url: logoURL, title: title, maxWidth: 340, maxHeight: 96) {
+                      Text(title)
+                          .font(.largeTitle.weight(.heavy))
+                          .foregroundStyle(.white)
+                          .lineLimit(3)
+                          .fixedSize(horizontal: false, vertical: true)
+                          .shadow(radius: 8)
+                  }""")
+          patch(D, """                        .font(.subheadline.weight(.medium))
+                          .foregroundStyle(.white.opacity(0.85))
+                          .lineLimit(1)""",
+          """                        .font(.subheadline.weight(.medium))
+                          .foregroundStyle(.white.opacity(0.85))
+                          .lineLimit(2)
+                          .fixedSize(horizontal: false, vertical: true)""")
+          patch(D, """    var body: some View {
+                  Text(title)
+                      .font(.title3.weight(.bold))
+              }""",
+          """    var body: some View {
+                  HStack(spacing: 10) {
+                      JULLTwinBar(height: 20)
+                      Text(title)
+                          .font(.title3.weight(.bold))
+                          .foregroundStyle(JULLDesign.text)
+                          .lineLimit(2)
+                          .fixedSize(horizontal: false, vertical: true)
+                  }
+              }""")
+
+          # 6. Sports sheets/sections: glass -> Claude surface + hairline.
+          for path in ['Lume/Views/Sports/SportsHomeRail.swift',
+                       'Lume/Views/Sports/LeagueDetailView.swift',
+                       'Lume/Views/Sports/GameDetailSheet.swift',
+                       'Lume/Views/Sports/GameDetailSections.swift']:
+              p = ROOT/path; s = p.read_text()
+              n = s.count(".glassEffectCompat(.regular, in: RoundedRectangle(cornerRadius: 16))")
+              if n == 0:
+                  print(f"ANCHOR FAIL glass {path}"); sys.exit(1)
+              s = s.replace(".glassEffectCompat(.regular, in: RoundedRectangle(cornerRadius: 16))",
+                            ".background(JULLDesign.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))\n            .overlay { RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(JULLDesign.hairline, lineWidth: 1) }")
+              p.write_text(s); print(path, "glass removed", n)
+
+          # 7. tvOS main surfaces: home, sports hub, guide, movies/series
+          #    grids already share cards; give roots the Claude surface and
+          #    remove the blue progress tint on home rows.
+          patch('Lume/Views/Home/HomeRows.swift', ".tint(.blue)",
+                ".tint(JULLDesign.champagne)")
+          patch('Lume/Views/Home/TVHomeScreen.swift',
+                "            .ignoresSafeArea(edges: .vertical)",
+                "            .jullClaudeSurface()\n            .ignoresSafeArea(edges: .vertical)")
+          for path, anchor in [
+              ('Lume/Views/Sports/TVSportsHubScreen.swift', "            .sheet(isPresented: $showManageTeams) { TVManageTeamsPane() }"),
+          ]:
+              if anchor:
+                  patch(path, anchor, "            .jullClaudeSurface()\n" + anchor)
+          # Guide root identity; timeline layout untouched (time LTR,
+          # channel column RTL right, coloured genre blocks kept).
+          patch('Lume/Views/LiveTV/EPG/EPGGuideView.swift',
+                "        .id(hoursBehind)",
+                "        .jullClaudeSurface()\n        .id(hoursBehind)")
+
+          # 8. No automatic guide preview by default (protects the single
+          #    subscription/commentator session). Stored user choice kept;
+          #    info hero still describes the settled channel.
+          patch('Lume/Services/Player/PlayerSettings.swift',
+                "static let tvGuidePreviewModeDefault = GuidePreviewMode.small",
+                "static let tvGuidePreviewModeDefault = GuidePreviewMode.infoOnly")
+          patch('Lume/Services/Player/GuidePreviewPolicy.swift',
+                "self = storedValue.flatMap(Self.init(rawValue:)) ?? .small",
+                "self = storedValue.flatMap(Self.init(rawValue:)) ?? .infoOnly")
+
+          # 9. EPG program detail blue -> champagne (genre colours in grid
+          #    blocks unchanged, per the coloured-guide request).
+          p = ROOT/'Lume/Views/LiveTV/EPG/EPGProgramDetailView.swift'; s = p.read_text()
+          s = s.replace(".foregroundStyle(.blue)", ".foregroundStyle(JULLDesign.champagne)")
+          s = s.replace('tvBadge("Upcoming", color: .blue)', 'tvBadge("Upcoming", color: JULLDesign.champagne)')
+          p.write_text(s)
+
+          # 10. Downloads row title wraps instead of truncating.
+          p = ROOT/'Lume/Views/Downloads/DownloadsView.swift'; s = p.read_text()
+          if ".lineLimit(1)" in s:
+              s = s.replace(".lineLimit(1)", ".lineLimit(2)\n                        .fixedSize(horizontal: false, vertical: true)", 1)
+              p.write_text(s)
+          print("CLAUDE COMPLETE STEP OK")
+          PYEOF_CLAUDECOMPLETE
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
