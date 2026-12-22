@@ -5248,6 +5248,776 @@ jobs:
           print("JULL favourites panel tvOS-only guards applied")
           PYEOF_GUARD
 
+      # لغة Claude المعتمدة: عمود فئات مسطح 440 بلا زجاج، أسماء بسطرين بلا قص ولا تصغير، شارات جودة منفصلة بحد اثنتين، تركيز أبيض صريح، شريطان ذهبيان، تعريب سطح البث. لا مشغّل ولا قائمة معلّق.
+      - name: JULL Claude design live browse and twin bar
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CLAUDEDESIGN'
+          import pathlib, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:80]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          # --- New design tokens / twin bar / badges / cleaned name ---
+          (ROOT/'Lume/Views/LiveTV/JULLDesignTokens.swift').write_text('''//
+          //  JULLDesignTokens.swift
+          //  Lume
+          //
+          //  Claude design language for JULL live browsing: black room, solid
+          //  system grays, one calm white focus, champagne twin bar (picture
+          //  and voice). No glass, no live blur over video.
+          //
+
+          import SwiftUI
+
+          nonisolated enum JULLDesign {
+              static let surface = Color(.sRGB, red: 0x1C/255, green: 0x1C/255, blue: 0x1E/255)
+              static let surfaceRaised = Color(.sRGB, red: 0x2C/255, green: 0x2C/255, blue: 0x2E/255)
+              static let selected = Color(.sRGB, red: 0x3A/255, green: 0x3A/255, blue: 0x3C/255)
+              static let hairline = Color(.sRGB, red: 0x38/255, green: 0x38/255, blue: 0x3A/255)
+              static let text = Color(.sRGB, red: 0xF5/255, green: 0xF5/255, blue: 0xF7/255)
+              static let textSecondary = Color(.sRGB, red: 0xAE/255, green: 0xAE/255, blue: 0xB2/255)
+              static let textTertiary = Color(.sRGB, red: 0x8E/255, green: 0x8E/255, blue: 0x93/255)
+              static let champagne = Color(.sRGB, red: 0xE8/255, green: 0xC5/255, blue: 0x81/255)
+              static let live = Color(.sRGB, red: 0xFF/255, green: 0x45/255, blue: 0x3A/255)
+              static let ink = Color.black
+              static let inkSecondary = Color(.sRGB, red: 0x48/255, green: 0x48/255, blue: 0x4A/255)
+          }
+
+          /// The champagne twin bar: two rounded bars of different heights,
+          /// picture and voice. Brand signature only; never replaces the logo.
+          struct JULLTwinBar: View {
+              var height: CGFloat = 30
+
+              var body: some View {
+                  HStack(alignment: .bottom, spacing: height / 6) {
+                      Capsule().frame(width: height / 4.5, height: height)
+                      Capsule().frame(width: height / 4.5, height: height * 2 / 3)
+                  }
+                  .foregroundStyle(JULLDesign.champagne)
+                  .accessibilityHidden(true)
+              }
+          }
+
+          /// A channel name with its quality tail lifted into badges, so the
+          /// name itself can wrap over two lines without truncation or shrink.
+          /// At most two badges: the quality token, then HDR or HEVC.
+          nonisolated enum JULLChannelName {
+              static func display(_ name: String) -> String {
+                  let parsed = ChannelQuality.parse(name)
+                  guard let tag = parsed.tag, !tag.isEmpty,
+                        let range = name.range(of: tag, options: [.caseInsensitive, .backwards]),
+                        range.upperBound == name.endIndex
+                  else { return name }
+                  let head = name[..<range.lowerBound]
+                      .trimmingCharacters(in: CharacterSet(charactersIn: " -/\\u{00B7}_,:([{|"))
+                  return head.isEmpty ? name : head
+              }
+
+              static func badges(for name: String) -> [String] {
+                  var result: [String] = []
+                  if let quality = ChannelQuality.badge(for: name) {
+                      result.append(quality)
+                  }
+                  let upper = name.uppercased()
+                  if upper.contains("HDR") {
+                      result.append("HDR")
+                  } else if upper.contains("HEVC") || upper.contains("H265") || upper.contains("H.265") {
+                      result.append("HEVC")
+                  }
+                  return Array(result.prefix(2))
+              }
+          }
+
+          /// Quiet quality badges, separated from the channel name.
+          struct JULLQualityBadges: View {
+              let name: String
+              var fontSize: CGFloat = 23
+              var onFocus = false
+
+              var body: some View {
+                  let badges = JULLChannelName.badges(for: name)
+                  if !badges.isEmpty {
+                      HStack(spacing: 8) {
+                          ForEach(badges, id: \\.self) { badge in
+                              Text(verbatim: badge)
+                                  .font(.system(size: fontSize, weight: .semibold))
+                                  .foregroundStyle(onFocus ? JULLDesign.ink : JULLDesign.champagne)
+                                  .padding(.horizontal, fontSize * 0.55)
+                                  .padding(.vertical, 2)
+                                  .background(
+                                      onFocus ? JULLDesign.champagne.opacity(0.35) : JULLDesign.surfaceRaised,
+                                      in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                  )
+                          }
+                      }
+                      .accessibilityElement(children: .combine)
+                  }
+              }
+          }
+          ''')
+
+          # --- Rail: flat, 440, two-line names, white focus, champagne selected edge ---
+          rail = 'Lume/Views/Components/Navigation/TVSidebarRail.swift'
+          patch(rail, '        static let width: CGFloat = 420\n',
+                '        static let width: CGFloat = 440\n')
+          patch(rail,
+                '            .background(panelShape.fill(.white.opacity(0.06)))\n'
+                '            .glassEffectCompat(.regular, in: panelShape)\n'
+                '            .overlay(panelShape.strokeBorder(.white.opacity(0.12), lineWidth: 1))\n',
+                '            // Claude design language: flat solid surface, no glass.\n'
+                '            .background(panelShape.fill(JULLDesign.surface))\n'
+                '            .overlay(panelShape.strokeBorder(JULLDesign.hairline, lineWidth: 1))\n')
+          patch(rail,
+                '                    // One line, shrinking before it truncates: long\n'
+                '                    // provider category names stay readable in full\n'
+                '                    // while every row keeps the same height.\n'
+                '                    item.title\n'
+                '                        .font(.system(\n'
+                '                            size: 22,\n'
+                '                            weight: isSelected || isItemFocused ? .semibold : .medium\n'
+                '                        ))\n'
+                '                        .lineLimit(1)\n'
+                '                        .minimumScaleFactor(0.72)\n'
+                '                        .truncationMode(.tail)\n',
+                '                    // Two lines at full size, never shrunk: long\n'
+                '                    // provider category names wrap instead of\n'
+                '                    // truncating (Claude no-truncation rule).\n'
+                '                    item.title\n'
+                '                        .font(.system(\n'
+                '                            size: 26,\n'
+                '                            weight: isSelected || isItemFocused ? .semibold : .medium\n'
+                '                        ))\n'
+                '                        .lineLimit(2)\n'
+                '                        .fixedSize(horizontal: false, vertical: true)\n')
+          patch(rail,
+                '                .frame(maxWidth: .infinity, minHeight: 60, alignment: .leading)\n'
+                '                .padding(.horizontal, rowInset)\n'
+                '                .background(rowShape.fill(rowFill(isFocused: isItemFocused, isSelected: isSelected)))\n'
+                '                .overlay(rowShape.strokeBorder(rowBorder(isFocused: isItemFocused, isSelected: isSelected), lineWidth: 1))\n',
+                '                .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)\n'
+                '                .padding(.horizontal, rowInset)\n'
+                '                .padding(.vertical, 8)\n'
+                '                .background(rowShape.fill(rowFill(isFocused: isItemFocused, isSelected: isSelected)))\n'
+                '                .overlay(rowShape.strokeBorder(rowBorder(isFocused: isItemFocused, isSelected: isSelected), lineWidth: 1))\n'
+                '                .overlay(alignment: .leading) {\n'
+                '                    // Selected but not focused: champagne edge bar.\n'
+                '                    if isSelected && !isItemFocused {\n'
+                '                        Capsule()\n'
+                '                            .fill(JULLDesign.champagne)\n'
+                '                            .frame(width: 5)\n'
+                '                            .padding(.vertical, 14)\n'
+                '                    }\n'
+                '                }\n')
+          patch(rail,
+                '        private func textColor(isFocused: Bool, isSelected: Bool) -> Color {\n'
+                '            if isFocused { return EPGColors.ink }\n'
+                '            if isSelected { return .white }\n'
+                '            return .white.opacity(0.82)\n'
+                '        }\n',
+                '        private func textColor(isFocused: Bool, isSelected: Bool) -> Color {\n'
+                '            if isFocused { return JULLDesign.ink }\n'
+                '            if isSelected { return JULLDesign.text }\n'
+                '            return JULLDesign.textSecondary\n'
+                '        }\n')
+          patch(rail,
+                '        private func rowFill(isFocused: Bool, isSelected: Bool) -> Color {\n'
+                '            if isFocused { return EPGColors.cardFill }\n'
+                '            if isSelected { return .white.opacity(0.16) }\n'
+                '            return .clear\n'
+                '        }\n',
+                '        private func rowFill(isFocused: Bool, isSelected: Bool) -> Color {\n'
+                '            // One calm white focus with black ink, explicit.\n'
+                '            if isFocused { return .white }\n'
+                '            if isSelected { return JULLDesign.selected }\n'
+                '            return .clear\n'
+                '        }\n')
+          patch(rail,
+                '            isSelected && !isFocused ? .white.opacity(0.22) : .clear\n',
+                '            isSelected && !isFocused ? JULLDesign.hairline : .clear\n')
+          patch(rail, '            .buttonStyle(TVCardButtonStyle(focusScale: 1.03, suppressFocusEffects: suppressed))\n',
+                '            .buttonStyle(TVCardButtonStyle(focusScale: 1.02, suppressFocusEffects: suppressed))\n')
+          print('rail ok')
+
+          tv = 'Lume/Views/LiveTV/LiveTVTVComponents.swift'
+          # Arabic clear-recently-watched
+          patch(tv, '            .alert("Clear Recently Watched", isPresented: $confirmingClear) {\n'
+                    '                Button("Clear", role: .destructive) { clearRecentlyWatched() }\n'
+                    '                Button("Cancel", role: .cancel) {}\n'
+                    '            } message: {\n'
+                    '                Text("This clears the list of channels you\'ve recently watched. Your favorites and the channels themselves aren\'t affected.")\n'
+                    '            }\n',
+                '            .alert("مسح شاهدتها مؤخراً", isPresented: $confirmingClear) {\n'
+                    '                Button("مسح", role: .destructive) { clearRecentlyWatched() }\n'
+                    '                Button("إلغاء", role: .cancel) {}\n'
+                    '            } message: {\n'
+                    '                Text("يمسح قائمة القنوات التي شاهدتها مؤخراً فقط، ولا يؤثر في مفضلتك ولا في القنوات نفسها.")\n'
+                    '            }\n')
+          patch(tv, '                Label("Clear Recently Watched", systemImage: "trash")\n',
+                '                Label("مسح شاهدتها مؤخراً", systemImage: "trash")\n')
+
+          # Channel row: cleaned two-line name + badges
+          patch(tv,
+                '                    VStack(alignment: .leading, spacing: 6) {\n'
+                '                        Text(stream.name)\n'
+                '                            .font(.system(size: 30, weight: .semibold))\n'
+                '                            .foregroundStyle(primaryColor)\n'
+                '                            .lineLimit(1)\n',
+                '                    VStack(alignment: .leading, spacing: 6) {\n'
+                '                        HStack(alignment: .firstTextBaseline, spacing: 14) {\n'
+                '                            Text(verbatim: JULLChannelName.display(stream.name))\n'
+                '                                .font(.system(size: 32, weight: .semibold))\n'
+                '                                .foregroundStyle(primaryColor)\n'
+                '                                .lineLimit(2)\n'
+                '                                .fixedSize(horizontal: false, vertical: true)\n'
+                '                            JULLQualityBadges(name: stream.name, onFocus: isFocused)\n'
+                '                        }\n')
+          patch(tv,
+                '                            Text(current.title)\n'
+                '                                .font(.system(size: 25))\n'
+                '                                .foregroundStyle(secondaryColor)\n'
+                '                                .lineLimit(1)\n',
+                '                            Text(current.title)\n'
+                '                                .font(.system(size: 25))\n'
+                '                                .foregroundStyle(secondaryColor)\n'
+                '                                .lineLimit(2)\n'
+                '                                .fixedSize(horizontal: false, vertical: true)\n')
+          patch(tv, '                                    Text("Next:")\n', '                                    Text("التالي:")\n')
+          patch(tv,
+                '                        } else if stream.epgChannelId != nil {\n'
+                '                            Text("No EPG data")\n'
+                '                                .font(.system(size: 22))\n'
+                '                                .foregroundStyle(tertiaryColor)\n'
+                '                        } else {\n'
+                '                            Text("Live")\n'
+                '                                .font(.system(size: 22))\n'
+                '                                .foregroundStyle(secondaryColor)\n'
+                '                        }\n',
+                '                        } else if stream.epgChannelId != nil {\n'
+                '                            Text("لا توجد بيانات دليل")\n'
+                '                                .font(.system(size: 23))\n'
+                '                                .foregroundStyle(tertiaryColor)\n'
+                '                        } else {\n'
+                '                            HStack(spacing: 8) {\n'
+                '                                Circle().fill(JULLDesign.live).frame(width: 12, height: 12)\n'
+                '                                Text("مباشر")\n'
+                '                            }\n'
+                '                            .font(.system(size: 23, weight: .semibold))\n'
+                '                            .foregroundStyle(secondaryColor)\n'
+                '                        }\n')
+          # Row surface + white focus + chevron RTL
+          patch(tv,
+                '                    Image(systemName: "chevron.forward")\n',
+                '                    Image(systemName: "chevron.left")\n')
+          patch(tv,
+                '                .background(\n'
+                '                    RoundedRectangle(cornerRadius: 18, style: .continuous)\n'
+                '                        .fill(isFocused ? AnyShapeStyle(.white.opacity(0.18)) : AnyShapeStyle(.white.opacity(0.06)))\n'
+                '                )\n',
+                '                .background(\n'
+                '                    RoundedRectangle(cornerRadius: 16, style: .continuous)\n'
+                '                        .fill(isFocused ? Color.white : JULLDesign.surface)\n'
+                '                )\n')
+          patch(tv, '            .buttonStyle(TVCardButtonStyle(focusScale: 1.03))\n'
+                    '            .focused($isFocused)\n',
+                '            .buttonStyle(TVCardButtonStyle(focusScale: 1.02))\n'
+                '            .focused($isFocused)\n')
+          # Logo landscape tile
+          patch(tv, '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 84) { phase in\n',
+                '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 128) { phase in\n')
+          patch(tv, '            .frame(width: 84, height: 84)\n'
+                    '            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))\n',
+                '            .frame(width: 128, height: 72)\n'
+                '            .background(isFocused ? JULLDesign.surfaceRaised : JULLDesign.surfaceRaised.opacity(0.6))\n'
+                '            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))\n')
+          # Focus-aware text colors
+          patch(tv,
+                '        private var primaryColor: Color {\n'
+                '            .white\n'
+                '        }\n'
+                '\n'
+                '        private var secondaryColor: Color {\n'
+                '            .white.opacity(0.7)\n'
+                '        }\n'
+                '\n'
+                '        private var tertiaryColor: Color {\n'
+                '            .white.opacity(0.45)\n'
+                '        }\n',
+                '        private var primaryColor: Color {\n'
+                '            isFocused ? JULLDesign.ink : JULLDesign.text\n'
+                '        }\n'
+                '\n'
+                '        private var secondaryColor: Color {\n'
+                '            isFocused ? JULLDesign.inkSecondary : JULLDesign.textSecondary\n'
+                '        }\n'
+                '\n'
+                '        private var tertiaryColor: Color {\n'
+                '            isFocused ? JULLDesign.inkSecondary.opacity(0.75) : JULLDesign.textTertiary\n'
+                '        }\n')
+          # Arabic select-category + twin bar header over rail
+          patch(tv,
+                '                ContentUnavailableView(\n'
+                '                    "Select a Category",\n'
+                '                    systemImage: "tablecells",\n'
+                '                    description: Text("Choose a category from the list")\n'
+                '                )\n',
+                '                ContentUnavailableView(\n'
+                '                    "اختر فئة",\n'
+                '                    systemImage: "tablecells",\n'
+                '                    description: Text("اختر فئة من القائمة")\n'
+                '                )\n')
+          patch(tv,
+                '            HStack(spacing: TVLiveTVLayout.spacing) {\n'
+                '                // The rail owns its own focus state.',
+                '            HStack(alignment: .top, spacing: TVLiveTVLayout.spacing) {\n'
+                '                // The rail owns its own focus state.')
+          patch(tv,
+                '                TVCategoryRail(\n',
+                '                VStack(alignment: .leading, spacing: 18) {\n'
+                '                    // Twin bar brand signature over the categories.\n'
+                '                    HStack(spacing: 16) {\n'
+                '                        JULLTwinBar(height: 34)\n'
+                '                        Text("القنوات")\n'
+                '                            .font(.system(size: 38, weight: .semibold))\n'
+                '                            .foregroundStyle(JULLDesign.text)\n'
+                '                    }\n'
+                '                    .padding(.horizontal, 18)\n'
+                '                    TVCategoryRail(\n')
+          # close the VStack: recordings entry block ends the rail call
+          patch(tv,
+                '                    recordings: recordingsEntry\n'
+                '                )\n',
+                '                        recordings: recordingsEntry\n'
+                '                    )\n'
+                '                }\n')
+          print('tv row ok')
+
+          card = 'Lume/Views/Components/Cards/LiveStreamCardView.swift'
+          patch(card, '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 60) { phase in\n',
+                '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 72) { phase in\n')
+          patch(card, '            .frame(width: 60, height: 60)\n            .clipShape(RoundedRectangle(cornerRadius: 8))\n',
+                '            .frame(width: 72, height: 54)\n            .clipShape(RoundedRectangle(cornerRadius: 8))\n')
+          patch(card,
+                '            VStack(alignment: .leading, spacing: 4) {\n'
+                '                Text(stream.name)\n'
+                '                    .font(.headline)\n'
+                '                    .lineLimit(1)\n',
+                '            VStack(alignment: .leading, spacing: 4) {\n'
+                '                HStack(alignment: .firstTextBaseline, spacing: 8) {\n'
+                '                    Text(verbatim: JULLChannelName.display(stream.name))\n'
+                '                        .font(.headline)\n'
+                '                        .lineLimit(2)\n'
+                '                        .fixedSize(horizontal: false, vertical: true)\n'
+                '                    JULLQualityBadges(name: stream.name, fontSize: 12)\n'
+                '                }\n')
+          patch(card,
+                '                    Text(current.title)\n'
+                '                        .font(.subheadline)\n'
+                '                        .foregroundStyle(.primary)\n'
+                '                        .lineLimit(1)\n',
+                '                    Text(current.title)\n'
+                '                        .font(.subheadline)\n'
+                '                        .foregroundStyle(.primary)\n'
+                '                        .lineLimit(2)\n'
+                '                        .fixedSize(horizontal: false, vertical: true)\n')
+          patch(card, '                            Text("Next:")\n', '                            Text("التالي:")\n')
+          patch(card,
+                '                } else if stream.epgChannelId != nil {\n'
+                '                    Text("No EPG data")\n'
+                '                        .font(.caption)\n'
+                '                        .foregroundStyle(.tertiary)\n'
+                '                } else {\n'
+                '                    Text("Live")\n'
+                '                        .font(.caption)\n'
+                '                        .foregroundStyle(.secondary)\n'
+                '                }\n',
+                '                } else if stream.epgChannelId != nil {\n'
+                '                    Text("لا توجد بيانات دليل")\n'
+                '                        .font(.caption)\n'
+                '                        .foregroundStyle(.tertiary)\n'
+                '                } else {\n'
+                '                    HStack(spacing: 5) {\n'
+                '                        Circle().fill(JULLDesign.live).frame(width: 8, height: 8)\n'
+                '                        Text("مباشر")\n'
+                '                    }\n'
+                '                    .font(.caption.weight(.semibold))\n'
+                '                    .foregroundStyle(.secondary)\n'
+                '                }\n')
+          patch(card, '            Image(systemName: "chevron.forward")\n',
+                '            Image(systemName: "chevron.left")\n')
+
+          lst = 'Lume/Views/LiveTV/ChannelsListView.swift'
+          patch(lst, '                Label("Clear", systemImage: "trash")\n',
+                '                Label("مسح", systemImage: "trash")\n')
+          patch(lst, '                            Divider()\n                                .padding(.leading, 88)\n',
+                '                            Divider()\n                                .padding(.leading, 100)\n')
+          patch(lst,
+                '        .alert("Clear Recently Watched", isPresented: $confirmingClear) {\n'
+                '            Button("Clear", role: .destructive) { clearRecentlyWatched() }\n'
+                '            Button("Cancel", role: .cancel) {}\n'
+                '        } message: {\n'
+                '            Text("This clears the list of channels you\'ve recently watched. Your favorites and the channels themselves aren\'t affected.")\n'
+                '        }\n',
+                '        .alert("مسح شاهدتها مؤخراً", isPresented: $confirmingClear) {\n'
+                '            Button("مسح", role: .destructive) { clearRecentlyWatched() }\n'
+                '            Button("إلغاء", role: .cancel) {}\n'
+                '        } message: {\n'
+                '            Text("يمسح قائمة القنوات التي شاهدتها مؤخراً فقط، ولا يؤثر في مفضلتك ولا في القنوات نفسها.")\n'
+                '        }\n')
+
+          sec = 'Lume/Views/LiveTV/LiveTVSection.swift'
+          patch(sec, '        case .favorites: Text("Favorites")\n'
+                     '        case .recentlyWatched: Text("Recently Watched")\n'
+                     '        case .recentlyAdded: Text("Recently Added")\n',
+                '        case .favorites: Text("المفضلة")\n'
+                '        case .recentlyWatched: Text("شاهدتها مؤخراً")\n'
+                '        case .recentlyAdded: Text("أُضيفت مؤخراً")\n')
+          patch(sec, '        case .favorites: String(localized: "Favorites")\n'
+                     '        case .recentlyWatched: String(localized: "Recently Watched")\n'
+                     '        case .recentlyAdded: String(localized: "Recently Added")\n',
+                '        case .favorites: "المفضلة"\n'
+                '        case .recentlyWatched: "شاهدتها مؤخراً"\n'
+                '        case .recentlyAdded: "أُضيفت مؤخراً"\n')
+
+          empty = 'Lume/Views/LiveTV/LiveTVEmptyState.swift'
+          patch(empty, '            ContentUnavailableView(\n'
+                       '                "No Channels",\n'
+                       '                systemImage: "antenna.radiowaves.left.and.right",\n'
+                       '                description: Text("This category has no channels")\n'
+                       '            )\n',
+                '            ContentUnavailableView(\n'
+                    '                "لا توجد قنوات",\n'
+                    '                systemImage: "antenna.radiowaves.left.and.right",\n'
+                    '                description: Text("هذه الفئة لا تحتوي قنوات")\n'
+                    '            )\n')
+          patch(empty, '            ContentUnavailableView(\n'
+                       '                "No Live Channels",\n'
+                       '                systemImage: "folder",\n'
+                       '                description: Text("This WebDAV share has no live channels — it carries movies and series only.")\n'
+                       '            )\n',
+                '            ContentUnavailableView(\n'
+                    '                "لا توجد قنوات مباشرة",\n'
+                    '                systemImage: "folder",\n'
+                    '                description: Text("هذه المشاركة لا تحتوي قنوات مباشرة، بل أفلاماً ومسلسلات فقط.")\n'
+                    '            )\n')
+          patch(empty, '            ContentUnavailableView(\n'
+                       '                "No Live Channels",\n'
+                       '                systemImage: "folder",\n'
+                       '                description: Text("This server has no live channels here — it carries movies and series only.")\n'
+                       '            )\n',
+                '            ContentUnavailableView(\n'
+                    '                "لا توجد قنوات مباشرة",\n'
+                    '                systemImage: "folder",\n'
+                    '                description: Text("هذا الخادم لا يحتوي قنوات مباشرة هنا، بل أفلاماً ومسلسلات فقط.")\n'
+                    '            )\n')
+          patch(empty, '                ContentUnavailableView(\n'
+                       '                    "No Channels",\n'
+                       '                    systemImage: "antenna.radiowaves.left.and.right",\n'
+                       '                    description: Text("Sync your playlist to load live TV channels")\n'
+                       '                )\n',
+                '                ContentUnavailableView(\n'
+                    '                    "لا توجد قنوات",\n'
+                    '                    systemImage: "antenna.radiowaves.left.and.right",\n'
+                    '                    description: Text("زامن اشتراكك لتحميل قنوات البث المباشر")\n'
+                    '                )\n')
+
+          view = 'Lume/Views/LiveTV/LiveTVView.swift'
+          patch(view, '                        "No Playlists",\n', '                        "لا توجد اشتراكات",\n')
+          patch(view, '                        description: Text("Add a playlist in Settings to start watching live TV")\n',
+                '                        description: Text("أضف اشتراكاً من الإعدادات لبدء مشاهدة البث المباشر")\n')
+          patch(view, '                        "Select a Category",\n', '                        "اختر فئة",\n')
+          patch(view, '                        description: Text("Choose a category from the list")\n',
+                '                        description: Text("اختر فئة من القائمة")\n')
+          patch(view, '                    "Select a Category",\n', '                    "اختر فئة",\n')
+          patch(view, '                    description: Text("Choose a category from the sidebar")\n',
+                '                    description: Text("اختر فئة من القائمة الجانبية")\n')
+
+          sel = 'Lume/Views/LiveTV/LiveTVCategorySelectors.swift'
+          patch(sel, '                    (currentSection?.titleText ?? Text("Select a Category"))\n',
+                '                    (currentSection?.titleText ?? Text("اختر فئة"))\n')
+          patch(sel, '                .searchable(text: $query, prompt: "Search categories")\n',
+                '                .searchable(text: $query, prompt: "ابحث في الفئات")\n')
+          patch(sel, '                .navigationTitle("Categories")\n', '                .navigationTitle("الفئات")\n')
+          patch(sel, '                    Button("Done") { dismiss() }\n', '                    Button("تم") { dismiss() }\n')
+
+          rail = 'Lume/Views/LiveTV/TVCategoryRail.swift'
+          patch(rail, '                    title: Text("Recordings"),\n', '                    title: Text("التسجيلات"),\n')
+          print('ios + arabic ok')
+          PYEOF_CLAUDEDESIGN
+
+      # القنوات أولاً قبل الأفلام والمسلسلات حتى يفتح التصفح مبكراً، ونسبة موزونة بثقل كل مرحلة.
+      - name: JULL channels sync first with honest percentage
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_CHANNFIRST'
+          import pathlib, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:80]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          mgr = 'Lume/Services/Sync/ContentSyncManager.swift'
+          # Channels first: browsing opens while movies/series still import.
+          patch(mgr,
+                '        // Serialized and spaced apart on purpose — see\n'
+                '        // `spaceContentPhaseRequests` for the connection-cap reason.\n'
+                '        // A manual full sync re-imports every phase; a scheduled one skips a\n'
+                '        // phase whose payload is byte-identical to its last import.\n'
+                '        let reuse = !full\n'
+                '        try await syncMovies(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n'
+                '        try await spaceContentPhaseRequests()\n'
+                '        try await syncSeries(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n'
+                '        try await spaceContentPhaseRequests()\n'
+                '        try await syncLiveStreams(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n',
+                '        // Serialized and spaced apart on purpose — see\n'
+                '        // `spaceContentPhaseRequests` for the connection-cap reason.\n'
+                '        // A manual full sync re-imports every phase; a scheduled one skips a\n'
+                '        // phase whose payload is byte-identical to its last import.\n'
+                '        // JULL: channels first, so Live TV browsing opens while the\n'
+                '        // far larger movie/series catalogues are still importing —\n'
+                '        // categories alone used to sit empty until the very end.\n'
+                '        let reuse = !full\n'
+                '        try await syncLiveStreams(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n'
+                '        try await spaceContentPhaseRequests()\n'
+                '        try await syncMovies(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n'
+                '        try await spaceContentPhaseRequests()\n'
+                '        try await syncSeries(for: playlist, playlistId: playlistId, progress: progress, reuseUnchanged: reuse)\n')
+          # Live categories first too.
+          patch(mgr,
+                '    func syncAllCategories(for playlist: Playlist, playlistId: UUID, progress: SyncProgress? = nil, full _: Bool = false) async throws {\n'
+                '        Logger.database.info("Starting VOD category sync")\n'
+                '        await progress?.start(.movieCategories)\n'
+                '        try await syncVODCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.movieCategories)\n'
+                '\n'
+                '        Logger.database.info("Starting Series category sync")\n'
+                '        await progress?.start(.seriesCategories)\n'
+                '        try await syncSeriesCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.seriesCategories)\n'
+                '\n'
+                '        Logger.database.info("Starting Live TV category sync")\n'
+                '        await progress?.start(.liveCategories)\n'
+                '        try await syncLiveCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.liveCategories)\n'
+                '    }\n',
+                '    func syncAllCategories(for playlist: Playlist, playlistId: UUID, progress: SyncProgress? = nil, full _: Bool = false) async throws {\n'
+                '        // JULL: live categories first, matching channels-first content.\n'
+                '        Logger.database.info("Starting Live TV category sync")\n'
+                '        await progress?.start(.liveCategories)\n'
+                '        try await syncLiveCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.liveCategories)\n'
+                '\n'
+                '        Logger.database.info("Starting VOD category sync")\n'
+                '        await progress?.start(.movieCategories)\n'
+                '        try await syncVODCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.movieCategories)\n'
+                '\n'
+                '        Logger.database.info("Starting Series category sync")\n'
+                '        await progress?.start(.seriesCategories)\n'
+                '        try await syncSeriesCategories(for: playlist, playlistId: playlistId, progress: progress)\n'
+                '        await progress?.complete(.seriesCategories)\n'
+                '    }\n')
+
+          prog = 'Lume/Services/Sync/SyncProgress.swift'
+          patch(prog,
+                '    static let xtreamSteps: [SyncStep] = [\n'
+                '        .authenticating, .movieCategories, .seriesCategories, .liveCategories,\n'
+                '        .movies, .series, .liveStreams\n'
+                '    ]\n',
+                '    static let xtreamSteps: [SyncStep] = [\n'
+                '        .authenticating, .liveCategories, .movieCategories, .seriesCategories,\n'
+                '        .liveStreams, .movies, .series\n'
+                '    ]\n')
+          # Honest weighted overall fraction.
+          patch(prog,
+                '    /// Overall fraction across all steps, useful for a top-level bar.\n'
+                '    var overallFraction: Double {\n'
+                '        let total = Double(steps.count)\n'
+                '        let done = Double(completedSteps.count)\n'
+                '        let active = currentStep != nil ? stepFraction : 0\n'
+                '        return min(1, (done + active) / total)\n'
+                '    }\n',
+                '    /// Overall fraction across all steps, weighted by the work each\n'
+                '    /// step actually carries: with channels syncing first, an equal\n'
+                '    /// split would claim most of the sync done while the far larger\n'
+                '    /// movie catalogue is still importing.\n'
+                '    var overallFraction: Double {\n'
+                '        let total = steps.reduce(0) { $0 + $1.weight }\n'
+                '        guard total > 0 else { return 0 }\n'
+                '        let done = completedSteps.reduce(0) { $0 + $1.weight }\n'
+                '        let active = currentStep.map { $0.weight * stepFraction } ?? 0\n'
+                '        return min(1, (done + active) / total)\n'
+                '    }\n')
+          patch(prog,
+                '    var systemImage: String {\n',
+                '    /// Share of a full sync this step represents, for the overall\n'
+                '    /// percentage. Movies dominate a large subscription; category\n'
+                '    /// lists and authentication are moments.\n'
+                '    var weight: Double {\n'
+                '        switch self {\n'
+                '        case .authenticating, .movieCategories, .seriesCategories, .liveCategories: 1\n'
+                '        case .liveStreams: 25\n'
+                '        case .movies: 45\n'
+                '        case .series: 25\n'
+                '        case .playlistDownload: 30\n'
+                '        case .playlistImport: 70\n'
+                '        case .directoryWalk: 40\n'
+                '        }\n'
+                '    }\n'
+                '\n'
+                '    var systemImage: String {\n')
+
+          # Stalker full catalog: channels before the VOD walk too.
+          stalk = 'Lume/Services/Sync/ContentSyncManager+Stalker.swift'
+          patch(stalk,
+                '        if full {\n'
+                '            try await syncStalkerMovies(client: client, categories: vodCategories, playlistId: playlistId, progress: progress)\n'
+                '            try await Task.sleep(for: .seconds(1))\n'
+                '            try await syncStalkerSeries(client: client, categories: seriesCategories, playlistId: playlistId, progress: progress)\n'
+                '            try await Task.sleep(for: .seconds(1))\n'
+                '        }\n'
+                '        try await syncStalkerChannels(client: client, playlistId: playlistId, progress: progress)\n',
+                '        // JULL: channels first, as on Xtream.\n'
+                '        try await syncStalkerChannels(client: client, playlistId: playlistId, progress: progress)\n'
+                '        if full {\n'
+                '            try await Task.sleep(for: .seconds(1))\n'
+                '            try await syncStalkerMovies(client: client, categories: vodCategories, playlistId: playlistId, progress: progress)\n'
+                '            try await Task.sleep(for: .seconds(1))\n'
+                '            try await syncStalkerSeries(client: client, categories: seriesCategories, playlistId: playlistId, progress: progress)\n'
+                '        }\n')
+          print('sync ok')
+          PYEOF_CHANNFIRST
+
+      # انتقال تلقائي لنسخة قناة شقيقة عند فشل كل المحركات فقط، كسول وبحد ثلاث نسخ، بلا فحص قبلي وبلا لمس جلسة المعلّق.
+      - name: JULL live sibling failover on terminal failure
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_FAILOVER'
+          import pathlib, sys
+          ROOT = pathlib.Path('.')
+          def patch(path, old, new, count=1):
+              p = ROOT/path; s = p.read_text()
+              if s.count(old) != count:
+                  print(f"ANCHOR FAIL {path} count={s.count(old)} want={count}: {old[:80]!r}"); sys.exit(1)
+              p.write_text(s.replace(old, new))
+
+          host = 'Lume/Views/Player/FullScreenPlayerView.swift'
+          # State: tried siblings + terminal-failure surface.
+          patch(host, '    @State var engineAttempt = 0\n',
+                '    @State var engineAttempt = 0\n'
+                '    /// Live sibling copies already tried after a terminal startup\n'
+                '    /// failure, so automatic failover never loops. Reset when the\n'
+                '    /// viewer tunes to a channel themselves (unanchored media).\n'
+                '    @State var liveFailoverTried: Set<String> = []\n'
+                '    /// Every engine and every untried sibling failed to start the\n'
+                '    /// live channel: show the error surface with retry instead of\n'
+                '    /// the last engine spinning silently.\n'
+                '    @State var liveStreamFailed = false\n')
+          # Restriction readable from the Sources extension.
+          patch(host, '    @Environment(\\.contentRestriction) private var contentRestriction\n',
+                '    @Environment(\\.contentRestriction) var contentRestriction\n')
+          # Error surface branch before the engine.
+          patch(host,
+                '        if showsCastSurface {\n'
+                '            castingSurface\n'
+                '        } else if let media = displayMedia {\n',
+                '        if showsCastSurface {\n'
+                '            castingSurface\n'
+                '        } else if liveStreamFailed {\n'
+                '            PlayerErrorIndicator(title: activeMedia.title, onRetry: {\n'
+                '                liveFailoverTried = []\n'
+                '                engineAttempt = 0\n'
+                '                liveStreamFailed = false\n'
+                '            }, onClose: closePlayer)\n'
+                '        } else if let media = displayMedia {\n')
+
+          nav = 'Lume/Views/Player/FullScreenPlayerView+Navigation.swift'
+          patch(nav,
+                '        completedRef = nil\n'
+                '        clock.reset()\n',
+                '        completedRef = nil\n'
+                '        // A channel the viewer tuned to themselves starts failover\n'
+                '        // fresh; an anchored sibling keeps the tried set so the\n'
+                '        // automatic walk cannot revisit a copy that just failed.\n'
+                '        if newMedia.qualityAnchorID == nil {\n'
+                '            liveFailoverTried = []\n'
+                '            liveStreamFailed = false\n'
+                '        }\n'
+                '        clock.reset()\n')
+
+          src = 'Lume/Views/Player/FullScreenPlayerView+Sources.swift'
+          patch(src,
+                '    var reportsStartupFailure: Bool {\n'
+                '        hasFallbackEngine || sourceSession.canRecoverFromFailure || handsOffSourceFailure\n'
+                '    }\n',
+                '    var reportsStartupFailure: Bool {\n'
+                '        // Live channels report too: past the last engine the host\n'
+                '        // fails over to an untried sibling copy of the channel.\n'
+                '        hasFallbackEngine || sourceSession.canRecoverFromFailure || handsOffSourceFailure\n'
+                '            || activeMedia.kind == .live\n'
+                '    }\n')
+          patch(src,
+                '    func recoverWithAnotherSource() {\n'
+                '        if sourceSession.recoverFromFailure() {\n'
+                '            engineAttempt = 0\n'
+                '        } else if VODSourceFailureHandoff.shared.report(mediaID: activeMedia.id) {\n'
+                '            Logger.player.log("source failed on every engine; returning to the title\'s source picker")\n'
+                '            closePlayer()\n'
+                '        }\n'
+                '    }\n',
+                '    func recoverWithAnotherSource() {\n'
+                '        if sourceSession.recoverFromFailure() {\n'
+                '            engineAttempt = 0\n'
+                '        } else if activeMedia.kind == .live {\n'
+                '            failOverToSiblingChannel()\n'
+                '        } else if VODSourceFailureHandoff.shared.report(mediaID: activeMedia.id) {\n'
+                '            Logger.player.log("source failed on every engine; returning to the title\'s source picker")\n'
+                '            closePlayer()\n'
+                '        }\n'
+                '    }\n'
+                '\n'
+                '    /// Terminal live failure — every engine failed to start this copy\n'
+                '    /// of the channel. Resolve sibling copies lazily (bounded fetch,\n'
+                '    /// only now, never a pre-probe) and play the best untried one.\n'
+                '    /// At most three siblings are tried; the external commentator\n'
+                '    /// session is a separate player and is never touched here.\n'
+                '    private func failOverToSiblingChannel() {\n'
+                '        guard case let .live(currentID) = activeMedia.contentRef else {\n'
+                '            liveStreamFailed = true\n'
+                '            return\n'
+                '        }\n'
+                '        liveFailoverTried.insert(currentID)\n'
+                '        guard liveFailoverTried.count <= 3 else {\n'
+                '            liveStreamFailed = true\n'
+                '            return\n'
+                '        }\n'
+                '        let media = activeMedia\n'
+                '        let tried = liveFailoverTried\n'
+                '        let restriction = contentRestriction\n'
+                '        let container = modelContext.container\n'
+                '        Task { @MainActor in\n'
+                '            let variants = await LiveQualityVariants.resolve(\n'
+                '                for: media, restriction: restriction, container: container\n'
+                '            )\n'
+                '            // The viewer may have surfed away while resolving.\n'
+                '            guard activeMedia.id == media.id else { return }\n'
+                '            guard let next = variants.first(where: { !tried.contains($0.id) }) else {\n'
+                '                Logger.player.log("live channel failed on every engine; no untried sibling copy")\n'
+                '                liveStreamFailed = true\n'
+                '                return\n'
+                '            }\n'
+                '            Logger.player.log("live channel failed on every engine; failing over to sibling copy")\n'
+                '            mediaSwapper.swap { switchMedia(to: next.target) }\n'
+                '        }\n'
+                '    }\n')
+          print('failover ok')
+          PYEOF_FAILOVER
+
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
