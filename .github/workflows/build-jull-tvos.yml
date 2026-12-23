@@ -1,5 +1,4 @@
 name: Build JULL tvOS + iOS IPA
-# JULL Claude polish 156
 
 on:
   workflow_dispatch:
@@ -31,7 +30,6 @@ jobs:
         run: |
           if [ -f lume/patches/CommentatorOverlay.swift ]; then
             cp lume/patches/CommentatorOverlay.swift lume/Lume/Views/Player/CommentatorOverlay.swift
-            echo "PiP overlay applied"
           fi
 
       - name: Commentator icon in control row and modal panel
@@ -118,7 +116,6 @@ jobs:
             exit 1
           fi
           cp patches/StreamQualityReport.swift Lume/Views/Player/StreamQualityReport.swift
-          echo "StreamQualityReport copied"
           python3 - <<'PYEOF_Q'
           import pathlib
 
@@ -388,7 +385,7 @@ jobs:
                 '    static let accent = Color.white')
           PYEOF_APPLE
 
-      - name: Enable stadium volume on tvOS and iOS engines
+      - name: Stadium volume all engines
         working-directory: lume
         run: |
           python3 - <<'PYEOF2'
@@ -470,7 +467,6 @@ jobs:
             exit 1
           fi
           cp patches/APIKeysSettingsView.swift Lume/Views/Settings/APIKeysSettingsView.swift
-          echo "APIKeysSettingsView copied"
           python3 - <<'PYEOF'
           import pathlib, sys
 
@@ -551,10 +547,9 @@ jobs:
                 "        return trimmed\n",
                 '        JULLAPIKeys.resolved(for: "OpenSubtitlesAPIKey")\n')
 
-          print("All API-keys patches applied")
           PYEOF
 
-      - name: Always show Trakt and fix mini guide column scrolling
+      - name: Trakt show/mini-guide scroll
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_MINI'
@@ -839,7 +834,6 @@ jobs:
                 '        auth: Bool = false\n'
                 '    ) throws -> URLRequest {\n'
                 '        guard let clientID, var components = URLComponents(string: (auth ? authBaseURL : baseURL) + path) else {\n')
-          print('Trakt without client secret applied')
           PYEOF_TRAKT_PKCE
 
       - name: JULL Trakt client ID injection without secret
@@ -1049,7 +1043,6 @@ jobs:
                 '                .foregroundStyle(.secondary)\n'
                 '        } else {\n'
                 '            // Secondary follows the row\'s text, so it reads on a focused\n')
-          print('All AIO source picker patches applied')
           PYEOF_AIO
 
       - name: JULL source picker progressive rendering
@@ -1112,7 +1105,6 @@ jobs:
                 '        }\n'
                 '        .onChange(of: filter) { _, _ in displayedCount = 60; recomputeVisible() }\n'
                 '        .onChange(of: sort) { _, _ in displayedCount = 60; recomputeVisible() }\n')
-          print('Source picker progressive rendering applied')
           PYEOF_PICKER_PERF
 
       - name: JULL Arabic tokenized search and Arabic search UI
@@ -1224,10 +1216,9 @@ jobs:
                 '        return interleaved(lists, limit: limit)\n'
                 '    }\n'
                 '\n' + helper)
-          print('Arabic tokenized search and Arabic search UI applied')
           PYEOF_AR_SEARCH
 
-      - name: JULL IPTV only catalogs and Xtream M3U only login
+      - name: JULL IPTV-only login
         working-directory: lume
         run: |
           python3 - <<'PYEOF_IPTV_ONLY'
@@ -1293,7 +1284,6 @@ jobs:
                 '                    Section {\n'
                 '                        Picker("Playlist Type", selection: $sourceType) {\n'
                 '                            ForEach([LoginSourceType.xtream, .m3u], id: \\.self) { type in\n')
-          print('IPTV-only catalogs and Xtream/M3U-only login applied')
           PYEOF_IPTV_ONLY
 
       - name: JULL instant detail pages and larger sync batches
@@ -1339,7 +1329,6 @@ jobs:
           patch('Lume/Services/Sync/ContentSyncManager.swift',
                 '    let batchSize = 2000\n',
                 '    let batchSize = 6000\n')
-          print('Instant detail pages and larger sync batches applied')
           PYEOF_SMOOTH
 
       - name: Fix inverted up/down channel surfing default
@@ -1558,7 +1547,6 @@ jobs:
           for rel in [credits, tv]:
               p = pathlib.Path(rel); s = p.read_text()
               assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
-          print('JULL identity + mini guide tap applied')
           PYEOF_JULL_ID
 
       - name: Sports match sources ranking and candidate fallback
@@ -1709,7 +1697,6 @@ jobs:
           patch(resolver,
                 "    /// Orders channels by tier, then score, then proximity to kickoff, and marks\n",
                 helpers + "    /// Orders channels by tier, then score, then proximity to kickoff, and marks\n")
-          print("Sports match sources ranking and candidate fallback applied")
           PYEOF
 
       - name: Lighten tvOS player overlay rendering
@@ -1748,7 +1735,6 @@ jobs:
               "    #else\n"
               "        static let trimTarget = 400 * 1024 * 1024\n"
               "    #endif\n")
-          print("player overlay lightening applied")
           PYEOF
 
       - name: Phone to Apple TV encrypted data transfer
@@ -1759,7 +1745,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLTransfer.swift Lume/Views/Settings/JULLTransfer.swift
-          echo "JULLTransfer copied"
           python3 - <<'PYEOF'
           import pathlib
 
@@ -1782,7 +1767,6 @@ jobs:
                 "\t<key>NSCameraUsageDescription</key>\n"
                 "\t<string>JULL uses the camera only to scan the transfer code shown on your Apple TV.</string>\n"
                 "\t<key>TMDBAccessToken</key>\n")
-          print("transfer permissions applied")
           PYEOF
 
       - name: JULL native theme settings
@@ -1793,7 +1777,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLTheme.swift Lume/Views/Settings/JULLTheme.swift
-          echo "JULLTheme copied"
           python3 - <<'PYEOF'
           import pathlib
 
@@ -1858,7 +1841,6 @@ jobs:
                 "                JULLThemeSettingsSection()\n"
                 "                    .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n"
                 "                TVTopShelfSettingsSection()\n")
-          print("theme settings applied")
           PYEOF
 
       - name: Program search and match reminders
@@ -1872,7 +1854,6 @@ jobs:
           done
           cp patches/JULLProgramSearch.swift Lume/Views/JULLProgramSearch.swift
           cp patches/JULLMatchReminder.swift Lume/Views/Sports/JULLMatchReminder.swift
-          echo "program search + reminder copied"
           python3 - <<'PYEOF'
           import pathlib
 
@@ -1920,7 +1901,6 @@ jobs:
                 "            VStack(alignment: .leading, spacing: 18) {\n"
                 "                JULLMatchReminderButton(fixture: fixture)\n"
                 "                Text(\"On Your Channels\")\n")
-          print("program search + reminders applied")
           PYEOF
 
       - name: EPG channel numbers
@@ -1953,7 +1933,6 @@ jobs:
                 "                    .background(.primary.opacity(0.08), in: Capsule())\n"
                 "            }\n"
                 "            VStack(alignment: .leading, spacing: 3) {\n")
-          print("channel numbers applied")
           PYEOF
 
       - name: JULL perf image cap Arabic search and timing
@@ -1964,7 +1943,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLPerf.swift Lume/Services/Diagnostics/JULLPerf.swift
-          echo "JULLPerf copied"
           python3 - <<'PYEOF'
           import pathlib
 
@@ -2281,7 +2259,6 @@ jobs:
                 "        .onAppear {\n"
                 "            JULLPerf.log(\"category open\", signpost: .jullCategoryOpen, since: openedAt, detail: \"\\(items.count) items\")\n"
                 "        }\n")
-          print("JULL perf step applied")
           PYEOF
 
       - name: JULL professional rating badges and hero consistency
@@ -2292,7 +2269,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLRatingBadges.swift Lume/Views/Components/Detail/JULLRatingBadges.swift
-          echo "JULLRatingBadges copied"
           python3 - <<'PYEOF2'
           import pathlib, sys
           def patch(path, pairs):
@@ -2407,7 +2383,6 @@ jobs:
               ("            target.externalRatingsData = data\n            target.ratingsEnrichedAt = now",
                "            target.externalRatingsData = data\n            // JULL: an empty fetch is not fresh — retry next open.\n            target.ratingsEnrichedAt = ratings.isEmpty ? nil : now"),
           ])
-          print("JULL ratings visibility step applied")
           PYEOF4
 
       - name: JULL smart engine selection for HDR and Atmos
@@ -2418,7 +2393,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLSmartEngine.swift Lume/Services/Player/JULLSmartEngine.swift
-          echo "JULLSmartEngine copied"
           python3 - <<'PYEOF_SMART'
           import pathlib, sys
           def patch(path, pairs):
@@ -2450,7 +2424,6 @@ jobs:
               ("                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"Options\")",
                "                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"اختيار ذكي للمحرك\")\n                    TVOptionToggleRow(title: \"HDR وAtmos على AVPlayer\", isOn: $smartEngineEnabled)\n                    Text(\"قناة HDR أو Dolby Atmos تبدأ بـAVPlayer، وبقية القنوات بـVLCKit. الاحتياط يتبع أولويتك.\")\n                        .font(.system(size: 20))\n                        .foregroundStyle(.secondary)\n                        .padding(.horizontal, TVSettingsMetrics.rowHPadding)\n                        .padding(.top, 6)\n                }\n\n                VStack(alignment: .leading, spacing: 8) {\n                    TVSettingsSectionLabel(\"Options\")"),
           ])
-          print("JULL smart engine step applied")
           PYEOF_SMART
 
       - name: JULL picture engine choice from commentator studio
@@ -2473,7 +2446,6 @@ jobs:
           if s.count(old) != 1:
               print(f"ANCHOR FAIL picture engine count={s.count(old)}"); sys.exit(1)
           p.write_text(s.replace(old, new))
-          print("JULL picture engine step applied")
           PYEOF_ENGINE
 
       - name: JULL actor page and hero rating pills
@@ -2484,7 +2456,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLPersonView.swift Lume/Views/Components/Detail/JULLPersonView.swift
-          echo "JULLPersonView copied"
           python3 - <<'PYEOF_PERSON'
           import pathlib, sys
           def patch(path, pairs):
@@ -2552,7 +2523,6 @@ jobs:
                "                    .opacity(hero.heroRatings.isEmpty ? 0 : 1)\n\n"
                "                // One STRUCTURALLY STABLE Button for every slide"),
           ])
-          print("JULL actor page and hero pills step applied")
           PYEOF_PERSON
 
       - name: JULL sync theme, background sync and top-bar button
@@ -2563,7 +2533,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLSyncExperience.swift Lume/Views/Components/Library/JULLSyncExperience.swift
-          echo "JULLSyncExperience copied"
           python3 - <<'PYEOF_SYNC'
           import pathlib, sys
           def patch(path, old, new):
@@ -2658,7 +2627,6 @@ jobs:
               "        }\n"
               "    }\n\n"
               "#endif\n")
-          print("JULL sync theme step applied")
           PYEOF_SYNC
 
       - name: JULL QR receive on first-run Add Playlist (tvOS)
@@ -2726,7 +2694,6 @@ jobs:
                 "                .onExitCommand { showJULLTransfer = false; jullTransferDone = false }\n"
                 "            }\n")
           p.write_text(s)
-          print("JULL QR first-run step applied")
           PYEOF_QR
 
       - name: JULL barcode first on TV sync setup
@@ -2776,7 +2743,6 @@ jobs:
                 "            }\n"
                 "            .onExitCommand(perform: backAction)\n")
           p.write_text(s)
-          print("JULL TV sync barcode step applied")
           PYEOF_SYNCSETUP
 
       - name: JULL EPG live programme colour and pair sync memory
@@ -2815,7 +2781,6 @@ jobs:
               ("                    CommentatorOverlay()",
                "                    CommentatorOverlay(pictureKey: activeMedia.id)"),
           ])
-          print("JULL EPG live colour + pair sync step applied")
           PYEOF_EPG
 
       - name: JULL Chillio-style rating votes and play arrangement
@@ -2963,7 +2928,6 @@ jobs:
               ('            PrimaryPlayButton(\n                title: playTitle,\n                isEnabled: isPlayable,\n                chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },\n                action: { playNext() }\n            )\n            .missingPlaylistNotice(!isPlayable)',
                '            HStack(spacing: 12) {\n                PrimaryPlayButton(\n                    title: playTitle,\n                    isEnabled: isPlayable,\n                    chooseSource: sourceOptions.isEmpty ? nil : { playNext(forcePicker: true) },\n                    action: { playNext() }\n                )\n                .missingPlaylistNotice(!isPlayable)\n                Button { toggleFavorite() } label: {\n                    Image(systemName: groupState.isFavorite ? "heart.fill" : "heart")\n                        .font(.headline)\n                        .frame(width: 52, height: 52)\n                }\n                .buttonStyle(.bordered)\n                .accessibilityLabel(groupState.isFavorite ? "Remove from Favorites" : "Add to Favorites")\n            }\n            if let episode = nextEpisode {\n                Button { toggleWatched(episode) } label: {\n                    Label(episode.isWatched ? "Mark as Unwatched" : "Mark as Watched",\n                          systemImage: episode.isWatched ? "checkmark.circle.fill" : "checkmark.circle")\n                        .frame(maxWidth: .infinity)\n                }\n                .buttonStyle(.bordered)\n                .controlSize(.large)\n            }'),
           ])
-          print("JULL Chillio ratings votes + play arrangement step applied")
           PYEOF_CHILLIO
 
       - name: JULL movie and series tags
@@ -2974,7 +2938,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLTags.swift Lume/Views/Components/Cards/JULLTags.swift
-          echo "JULLTags copied"
           python3 - <<'PYEOF_TAGS'
           import pathlib, sys
           def patch(path, old, new, count=1):
@@ -3076,7 +3039,6 @@ jobs:
                 "                .controlSize(.large)\n"
                 "            }\n"
                 "            JULLTagChipsRow(titleKey: \"series:\\(series.id)\", title: series.name)\n")
-          print("JULL tags step applied")
           PYEOF_TAGS
 
       - name: JULL smooth channel focus up and down
@@ -3172,7 +3134,6 @@ jobs:
                 "            if target != sync.offset {\n",
                 "            let target = clampedOffset(point)\n"
                 "            if target != sync.mirror {\n")
-          print("JULL smooth channel focus step applied")
           PYEOF_FOCUS
 
       - name: JULL iPhone commentator in control bar and arrange folders entry
@@ -3273,7 +3234,6 @@ jobs:
                   ("                showingSettings: $showingSettings\n            ))",
                    f"                showingSettings: $showingSettings,\n                arrangeType: {kind}\n            ))"),
               ])
-          print("JULL iPhone commentator bar + arrange folders applied")
           PYEOF_ARRANGE
 
       - name: JULL iPhone player controls anchored low
@@ -3317,7 +3277,6 @@ jobs:
           if s.count(old) != 1:
               sys.exit(f"EXTGR anchor count={s.count(old)}")
           p.write_text(s.replace(old, new))
-          print("JULL EXTGR directive applied")
           PYEOF_EXTGR
 
       - name: JULL live favorite lists and folder rename
@@ -3328,7 +3287,6 @@ jobs:
             exit 1
           fi
           cp patches/JULLFavoriteLists.swift Lume/Views/LiveTV/JULLFavoriteLists.swift
-          echo "JULLFavoriteLists copied"
           python3 - <<'PYEOF_FAVLISTS'
           import pathlib, sys
           def patch(path, pairs):
@@ -3434,7 +3392,6 @@ jobs:
                "                },\n"
                "                recordChannel?.accessibilityAction(for: stream)\n"),
           ])
-          print("JULL favorite lists step applied")
           PYEOF_FAVLISTS
 
       - name: JULL content management tvOS crash and focus fix
@@ -3516,7 +3473,6 @@ jobs:
               ('        case .live: "Live TV"\n        case .vod: "Movies"\n        case .series: "Series"\n',
                '        case .live: "البث المباشر"\n        case .vod: "الأفلام"\n        case .series: "المسلسلات"\n'),
           ])
-          print("JULL content management crash/focus fix applied")
           PYEOF_CONTENT
 
       - name: JULL compact Next Episode card clear of subtitles
@@ -3590,11 +3546,10 @@ jobs:
                "            .padding(.trailing, 64)\n"
                "            .padding(.bottom, 190)\n"),
           ])
-          print("JULL compact Next Episode card applied")
           PYEOF_NEXTCARD
 
 
-      - name: JULL easy sync bundle and iPhone match reminder fix
+      - name: JULL easy sync/reminder fix
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EASYSYNC'
@@ -3650,11 +3605,10 @@ jobs:
                "            JULLMatchNotificationDelegate.install()\n"
                "        #endif\n"),
           ])
-          print("JULL easy sync bundle + reminder fix applied")
           PYEOF_EASYSYNC
 
 
-      - name: JULL first non-empty live category and wider rail
+      - name: JULL first live category/rail
         working-directory: lume
         run: |
           python3 - <<'PYEOF_LIVECAT'
@@ -3865,7 +3819,6 @@ jobs:
                 "                        .lineLimit(1)\n"
                 "                        .minimumScaleFactor(0.72)\n"
                 "                        .truncationMode(.tail)\n")
-          print("JULL live empty category + wider rail applied")
           PYEOF_LIVECAT
 
 
@@ -3958,7 +3911,6 @@ jobs:
                 "                self.publishMedia()\n"
                 "            }\n"
                 "        }\n")
-          print("JULL live audio switch in place + verified applied")
           PYEOF_AUDIOSWITCH
 
 
@@ -4231,7 +4183,6 @@ jobs:
                 "                    items.append(item)\n"
                 "                }\n"
                 "            }\n")
-          print("JULL live pinned recently added section applied")
           PYEOF_PINNED
 
 
@@ -4459,11 +4410,10 @@ jobs:
           patch(chrome,
                 "        .background(Color(white: 0.16), in: shape)\n",
                 "        .background(tint ?? Color(white: 0.16), in: shape)\n")
-          print("JULL coloured EPG guide blocks applied")
           PYEOF_GUIDE
 
 
-      - name: JULL favourites lists side panel UHF order
+      - name: JULL favourites panel UHF
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FAV'
@@ -4781,7 +4731,6 @@ jobs:
           if len(pattern.findall(s)) != 1:
               print("ANCHOR FAIL picker panel replacement"); sys.exit(1)
           p.write_text(pattern.sub(lambda _: panel, s))
-          print("JULL favourites lists side panel applied")
           PYEOF_FAV
 
 
@@ -4844,7 +4793,6 @@ jobs:
                 "        var touches = heldLiveTouches\n"
                 "        heldLiveTouches = [:]\n"
                 "        UserDefaults.standard.removeObject(forKey: Self.heldTouchesKey)\n")
-          print("JULL watch history held touches applied")
           PYEOF_HISTORY
 
 
@@ -4877,10 +4825,9 @@ jobs:
                 "        #if os(tvOS)\n"
                 "        .prefersDefaultFocus(in: panelFocus)\n"
                 "        #endif\n")
-          print("JULL favourites panel tvOS-only guards applied")
           PYEOF_GUARD
 
-      - name: JULL Claude design live browse and twin bar
+      - name: JULL Claude live browse
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEDESIGN'
@@ -5069,7 +5016,6 @@ jobs:
                 '            isSelected && !isFocused ? JULLDesign.hairline : .clear\n')
           patch(rail, '            .buttonStyle(TVCardButtonStyle(focusScale: 1.03, suppressFocusEffects: suppressed))\n',
                 '            .buttonStyle(TVCardButtonStyle(focusScale: 1.02, suppressFocusEffects: suppressed))\n')
-          print('rail ok')
 
           tv = 'Lume/Views/LiveTV/LiveTVTVComponents.swift'
           patch(tv, '            .alert("Clear Recently Watched", isPresented: $confirmingClear) {\n'
@@ -5215,7 +5161,6 @@ jobs:
                 '                        recordings: recordingsEntry\n'
                 '                    )\n'
                 '                }\n')
-          print('tv row ok')
 
           card = 'Lume/Views/Components/Cards/LiveStreamCardView.swift'
           patch(card, '            CachedAsyncImage(url: URL(string: stream.streamIcon ?? ""), maxPixelSize: 60) { phase in\n',
@@ -5367,7 +5312,6 @@ jobs:
 
           rail = 'Lume/Views/LiveTV/TVCategoryRail.swift'
           patch(rail, '                    title: Text("Recordings"),\n', '                    title: Text("التسجيلات"),\n')
-          print('ios + arabic ok')
           PYEOF_CLAUDEDESIGN
 
       - name: JULL channels sync first with honest percentage
@@ -5507,7 +5451,6 @@ jobs:
                 '            try await Task.sleep(for: .seconds(1))\n'
                 '            try await syncStalkerSeries(client: client, categories: seriesCategories, playlistId: playlistId, progress: progress)\n'
                 '        }\n')
-          print('sync ok')
           PYEOF_CHANNFIRST
 
       - name: JULL live sibling failover on terminal failure
@@ -5628,10 +5571,9 @@ jobs:
                 '            mediaSwapper.swap { switchMedia(to: next.target) }\n'
                 '        }\n'
                 '    }\n')
-          print('failover ok')
           PYEOF_FAILOVER
 
-      - name: JULL Claude design iPhone live home clean names RTL rail exit
+      - name: JULL Claude iPhone live/home
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEIPHONE'
@@ -6198,7 +6140,6 @@ jobs:
           "                            Text(channel.name)",
           "                            Text(verbatim: JULLChannelName.display(channel.name))")
 
-          print("design + names OK")
 
           for f in ['Lume/Views/Sports/TVGameDetailSheet.swift',
                     'Lume/Views/Sports/TVGameDetailSections.swift']:
@@ -6420,10 +6361,9 @@ jobs:
                               landVirtualFocus(onRow: rowIndex)
                           }""")
 
-          print("rtl rail exit OK")
           PYEOF_CLAUDEIPHONE
 
-      - name: JULL Claude design iPhone wide identity and sync fix
+      - name: JULL Claude iPhone wide/sync
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEWIDE'
@@ -6813,7 +6753,6 @@ jobs:
               if "Color(uiColor: .systemBackground)" in s:
                   patch(path, "Color(uiColor: .systemBackground)", "Color.black")
 
-          print("Claude iPhone wide step applied")
           PYEOF_CLAUDEWIDE
 
       - name: JULL Claude design complete surfaces
@@ -7026,9 +6965,8 @@ jobs:
           if ".lineLimit(1)" in s:
               s = s.replace(".lineLimit(1)", ".lineLimit(2)\n                        .fixedSize(horizontal: false, vertical: true)", 1)
               p.write_text(s)
-          print("CLAUDE COMPLETE STEP OK")
           PYEOF_CLAUDECOMPLETE
-      - name: JULL provider order and commentator reset on channel change
+      - name: JULL provider order/commentator reset
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PROVIDER'
@@ -7076,10 +7014,10 @@ jobs:
             ('CommentatorOverlay(pictureKey: activeMedia.id, pictureName: activeMedia.title)',
              'CommentatorOverlay(pictureKey: activeMedia.qualityAnchorID ?? activeMedia.id, pictureName: activeMedia.title)'),
           ])
-          print('provider order + commentator reset applied')
           PYEOF_PROVIDER
 
       - name: JULL Claude polish 156
+        working-directory: lume
         run: |
          python3 - <<'PYEOF_POLISH'
          import pathlib,sys
@@ -7212,6 +7150,22 @@ jobs:
              }
              /// Warms the cache for the slides on either side so they appear instantly.''')])
          PYEOF_POLISH
+      - name: JULL sync sphere background
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_SPHERE'
+          import pathlib,sys
+          p=pathlib.Path('Lume/Views/Components/Library/JULLSyncExperience.swift');s=p.read_text()
+          def patch(old,new):
+              global s
+              if s.count(old)!=1: print('ANCHOR FAIL',old[:60]);sys.exit(1)
+              s=s.replace(old,new)
+          patch('    private var background: some View {\n        LinearGradient(\n            colors: [Color(white: 0.10), Color.black],\n            startPoint: .top, endPoint: .bottom\n        )\n        .ignoresSafeArea()\n    }','    private var background: some View {\n        ZStack {\n            LinearGradient(colors: [Color(white: 0.10), Color.black], startPoint: .top, endPoint: .bottom)\n            JULLSyncSphere().equatable().opacity(0.35)\n        }\n        .ignoresSafeArea()\n    }')
+          patch('        ZStack {\n            SyncProgressRing(fraction: ringFraction, lineWidth: 13)','        ZStack {\n            JULLSyncSphere().equatable().frame(width: 380, height: 380).opacity(0.8)\n            SyncProgressRing(fraction: ringFraction, lineWidth: 13)')
+          patch('            ZStack {\n                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)','            ZStack {\n                JULLSyncSphere().equatable().frame(width: 300, height: 300).opacity(0.8)\n                SyncProgressRing(fraction: progress.overallFraction, lineWidth: 10)')
+          s+='\n/// كرة نقاط شامبين مرسومة أصلاً: حواف كثيفة ووسط فارغ تسكنه النسبة.\nstruct JULLSyncSphere: View, Equatable {\n    var body: some View {\n        Canvas { ctx, size in\n            let r = min(size.width, size.height) / 2\n            let c = CGPoint(x: size.width / 2, y: size.height / 2)\n            func h(_ i: Int, _ k: Double) -> Double {\n                let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453\n                return v - floor(v)\n            }\n            for i in 0..<5200 {\n                let y = 1 - 2 * h(i, 1), rad = sqrt(max(0, 1 - y * y)), th = h(i, 2) * 6.283185\n                let x = cos(th) * rad, z = sin(th) * rad, d = sqrt(x * x + y * y)\n                if z < -0.25 || d < 0.40 { continue }\n                var rim = min(1, max(0, (d - 0.40) / 0.45)); rim = rim * rim * (3 - 2 * rim)\n                let hh = h(i, 3), dot = 0.6 + 1.4 * rim * hh\n                let p = CGPoint(x: c.x + x * r, y: c.y + y * r)\n                ctx.fill(Path(ellipseIn: CGRect(x: p.x - dot, y: p.y - dot, width: 2 * dot, height: 2 * dot)),\n                         with: .color(JULLDesign.champagne.opacity((0.05 + 0.9 * rim) * (0.4 + 0.6 * hh))))\n            }\n        }\n        .accessibilityHidden(true)\n    }\n}\n'
+          p.write_text(s)
+          PYEOF_SPHERE
       - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
@@ -7637,7 +7591,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
           find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
           rm -f Payload/JULL.app/embedded.mobileprovision
-          zip -qry JULL-tvOS-unsigned.ipa Payload
+          for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
+          zip -9qry JULL-tvOS-unsigned.ipa Payload
           ls -lh JULL-tvOS-unsigned.ipa
           echo "=== tvOS IPA verification ==="
           echo "CodeSignature entries: $(unzip -l JULL-tvOS-unsigned.ipa | grep -c _CodeSignature || true)"
@@ -7696,7 +7651,8 @@ jobs:
           /usr/libexec/PlistBuddy -c "Set :CFBundleName JULL" Payload/JULL.app/Info.plist || true
           find Payload -name "_CodeSignature" -type d -prune -exec rm -rf {} +
           rm -f Payload/JULL.app/embedded.mobileprovision
-          zip -qry JULL-iOS-unsigned.ipa Payload
+          for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
+          zip -9qry JULL-iOS-unsigned.ipa Payload
           ls -lh JULL-iOS-unsigned.ipa
           echo "=== iOS IPA verification ==="
           echo "CodeSignature entries: $(unzip -l JULL-iOS-unsigned.ipa | grep -c _CodeSignature || true)"
