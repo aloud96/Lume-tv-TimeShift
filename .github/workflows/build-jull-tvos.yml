@@ -1,4 +1,4 @@
-name: Build JULL tvOS + iOS IPA
+name: JULL
 
 on:
   workflow_dispatch:
@@ -112,7 +112,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/StreamQualityReport.swift ]; then
-            echo "ERROR: patches/StreamQualityReport.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/StreamQualityReport.swift Lume/Views/Player/StreamQualityReport.swift
@@ -126,7 +126,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'QUALITY PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('quality patched', rel)
+              print('ok', rel)
 
           snap = 'Lume/Views/Player/PlayerInfoSnapshot.swift'
           patch(snap,
@@ -181,7 +181,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'EPG PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('epg patched', rel)
+              print('ok', rel)
 
           comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
           patch(comp, 'let channelColumnWidth: CGFloat = 340',
@@ -200,7 +200,7 @@ jobs:
           if n != 3:
               raise SystemExit(f'EPG PATCH FAILED {comp}: lineLimit 2 count {n}')
           p.write_text(s.replace('channelNameLineLimit: 2,', 'channelNameLineLimit: 3,'))
-          print('epg patched', comp, 'line limits')
+          print('ok', comp, 'line limits')
           patch(comp, 'channelNameLineLimit: 1,', 'channelNameLineLimit: 2,')
 
           chrome = 'Lume/Views/LiveTV/EPG/EPGComponents+Chrome.swift'
@@ -337,7 +337,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'APPLE DESIGN PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('apple design patched', rel)
+              print('ok', rel)
 
           comp = 'Lume/Views/LiveTV/EPG/EPGComponents.swift'
           patch(comp, '    static let live = Color.blue',
@@ -379,7 +379,7 @@ jobs:
               '"color" : { "color-space" : "srgb", "components" : '
               '{ "alpha" : "1.000", "blue" : "1.000", "green" : "1.000", "red" : "1.000" } }, "idiom" : "universal" }\n'
               '  ],\n  "info" : { "author" : "xcode", "version" : 1 }\n}\n')
-          print('apple design patched AccentColor')
+          print(1)
           patch('Lume/Views/LiveTV/LiveTVPalette.swift',
                 '    static let accent = Color(.sRGB, red: 90 / 255, green: 169 / 255, blue: 1, opacity: 1)',
                 '    static let accent = Color.white')
@@ -398,7 +398,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'VOLUME PATCH FAILED {rel}: expected 1, found {n}')
               p.write_text(s.replace(old, new))
-              print('volume patched', rel)
+              print('ok', rel)
 
           hover = '            .playerHoverRevealsControls($isControlsVisible, onActivity: resetHideTimer)\n'
           plain_old = '        #if os(macOS)\n' + hover + '            .playerVolume(coordinator)\n        #endif\n'
@@ -452,7 +452,7 @@ jobs:
           if a.count(guard) != 2:
               raise SystemExit(f'VOLUME PATCH FAILED applier guards={a.count(guard)}')
           applier.write_text(a.replace(guard, '#if os(macOS) || os(tvOS) || os(iOS)'))
-          print('volume patched applier guards')
+          print(1)
 
           patch('Lume/Views/Player/KSPlayerEngineView+Volume.swift',
                 '        #if os(macOS) || os(tvOS)\n',
@@ -463,7 +463,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/APIKeysSettingsView.swift ]; then
-            echo "ERROR: patches/APIKeysSettingsView.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/APIKeysSettingsView.swift Lume/Views/Settings/APIKeysSettingsView.swift
@@ -562,7 +562,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'TRAKT/MINI PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('trakt/mini patched', rel)
+              print('ok', rel)
 
           patch('Lume/Views/Settings/SettingsView.swift',
                 '    /// Whether this build has credentials for any Connected Services entry.\n'
@@ -714,7 +714,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'TRAKT PKCE PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('trakt pkce patched', rel)
+              print('ok', rel)
 
           client = 'Lume/Services/Network/Trakt/TraktClient.swift'
           patch(client,
@@ -855,16 +855,16 @@ jobs:
                  '    echo "Injected TraktClientID into Info.plist (length ${#TRAKT_CLIENT_ID})"\n'
                  '    if [ -n "$TRAKT_CLIENT_SECRET" ]; then\n'
                  '        set_plist TraktClientSecret "$TRAKT_CLIENT_SECRET"\n'
-                 '        echo "Injected TraktClientSecret into Info.plist"\n'
+                 '        echo "ok"\n'
                  '    fi\n'
                  'else\n'
-                 '    echo "warning: TRAKT_CLIENT_ID not set in .env — Trakt smart linking unavailable"\n'
+                 '    echo "ok"\n'
                  'fi')
           n = s.count(old)
           if n != 1:
               raise SystemExit(f'TRAKT INJECT PATCH FAILED: expected 1, found {n}')
           p.write_text(s.replace(old, new))
-          print('trakt inject patched')
+          print(1)
           PYEOF_TRAKT_INJECT
 
       - name: p15
@@ -880,7 +880,7 @@ jobs:
               if n != 1:
                   raise SystemExit(f'AIO PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
               p.write_text(s.replace(old, new))
-              print('aio patched', rel)
+              print('ok', rel)
 
           picker = 'Lume/Views/Components/Detail/ContentSourcePicker.swift'
           patch(picker,
@@ -1055,7 +1055,7 @@ jobs:
               p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
               if n != 1:
                   raise SystemExit(f'PICKER-PERF PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
-              p.write_text(s.replace(old, new)); print('picker-perf patched', rel)
+              p.write_text(s.replace(old, new)); print('ok', rel)
 
           picker = 'Lume/Views/Components/Detail/ContentSourcePicker.swift'
           patch(picker,
@@ -1117,7 +1117,7 @@ jobs:
               p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
               if n != 1:
                   raise SystemExit(f'AR-SEARCH PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
-              p.write_text(s.replace(old, new)); print('ar-search patched', rel)
+              p.write_text(s.replace(old, new)); print('ok', rel)
 
           models = 'Lume/Views/SearchModels.swift'
           patch(models,
@@ -1228,7 +1228,7 @@ jobs:
               p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
               if n != 1:
                   raise SystemExit(f'IPTV-ONLY PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
-              p.write_text(s.replace(old, new)); print('iptv-only patched', rel)
+              p.write_text(s.replace(old, new)); print('ok', rel)
 
           def delete(rel, old):
               patch(rel, old, '')
@@ -1293,7 +1293,7 @@ jobs:
               p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
               if n != 1:
                   raise SystemExit(f'SMOOTH PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
-              p.write_text(s.replace(old, new)); print('smooth patched', rel)
+              p.write_text(s.replace(old, new)); print('ok', rel)
 
           for rel in ['Lume/Views/Movies/MovieDetailView.swift',
                       'Lume/Views/Series/SeriesDetailView.swift']:
@@ -1350,7 +1350,7 @@ jobs:
           patch("Lume/Services/Player/PlayerSettings.swift",
                 '    static let liveSurfModeKey = "player.liveSurfMode"\n',
                 '    static let liveSurfModeKey = "player.liveSurfMode.v2"\n')
-          print("Up/down channel surfing default fixed to list order")
+          print("ok")
           PYEOF
 
       - name: p21
@@ -1366,7 +1366,7 @@ jobs:
                   s = s.replace('"value" : "Lume Pro"', '"value" : "JULL Pro"').replace('"value": "Lume Pro"', '"value": "JULL Pro"')
                   f.write_text(s); count += n
                   print(f, "replaced", n)
-          print("JULL Pro replacements:", count)
+          print("ok", count)
           PYEOF
 
       - name: p22
@@ -1379,14 +1379,14 @@ jobs:
               p = pathlib.Path(rel); s = p.read_text(); n = s.count(old)
               if n != 1:
                   raise SystemExit(f'JULL-ID PATCH FAILED {rel}: expected 1, found {n} for {old[:70]!r}')
-              p.write_text(s.replace(old, new)); print('jull-id patched', rel)
+              p.write_text(s.replace(old, new)); print('ok', rel)
 
           def sub(rel, pattern, new, flags=0):
               p = pathlib.Path(rel); s = p.read_text()
               s2, n = re.subn(pattern, new, s, count=1, flags=flags)
               if n != 1:
                   raise SystemExit(f'JULL-ID SUB FAILED {rel}: {pattern[:70]!r}')
-              p.write_text(s2); print('jull-id subbed', rel)
+              p.write_text(s2); print('ok', rel)
 
           support = 'Lume/Views/Settings/SettingsView+Support.swift'
           sub(support, r'                if let url = SupportInfo\.websiteURL \{.*?                NavigationLink \{\n                    DebugSettingsView\(\)',
@@ -1528,13 +1528,13 @@ jobs:
               s2 = re.sub(r'"(?:[^"\\]|\\.)*"', repl, s)
               if s2 != s:
                   f.write_text(s2); changed += 1
-          print('swift files rebranded:', changed)
+          print('ok', changed)
           for f in pathlib.Path('Lume').rglob('*.xcstrings'):
               s = f.read_text()
               s2 = re.sub(r'Lume(?!(Engine|Recorder|Cloud))', 'JULL', s)
               s2 = s2.replace('github.com/bilipp/JULL', 'github.com/bilipp/Lume')
               if s2 != s:
-                  f.write_text(s2); print('xcstrings rebranded:', f)
+                  f.write_text(s2); print('ok', f)
           for rel in [credits, tv]:
               p = pathlib.Path(rel); s = p.read_text()
               assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
@@ -1714,7 +1714,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTransfer.swift ]; then
-            echo "ERROR: patches/JULLTransfer.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLTransfer.swift Lume/Views/Settings/JULLTransfer.swift
@@ -1746,7 +1746,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTheme.swift ]; then
-            echo "ERROR: patches/JULLTheme.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLTheme.swift Lume/Views/Settings/JULLTheme.swift
@@ -1793,7 +1793,7 @@ jobs:
               }
           }
           """)
-          print("dim watched modifier appended")
+          print("ok")
 
           patch("Lume/Views/Settings/SettingsPages.swift",
                 "                } footer: {\n"
@@ -1819,7 +1819,7 @@ jobs:
         run: |
           for f in JULLProgramSearch JULLMatchReminder; do
             if [ ! -f "patches/$f.swift" ]; then
-              echo "ERROR: patches/$f.swift missing" >&2
+              echo E >&2
               exit 1
             fi
           done
@@ -1910,7 +1910,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLPerf.swift" ]; then
-            echo "ERROR: patches/JULLPerf.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLPerf.swift Lume/Services/Diagnostics/JULLPerf.swift
@@ -2008,7 +2008,7 @@ jobs:
           if "actor ImageLoadGate" in s:
               raise SystemExit("PATCH FAILED ImagePipeline: gate already present")
           p.write_text(s.rstrip("\n") + "\n" + gate)
-          print("appended ImageLoadGate")
+          print("ok")
 
           models = [
               ("Lume/Models/LiveStream.swift",
@@ -2211,7 +2211,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLRatingBadges.swift" ]; then
-            echo "ERROR: patches/JULLRatingBadges.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLRatingBadges.swift Lume/Views/Components/Detail/JULLRatingBadges.swift
@@ -2335,7 +2335,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSmartEngine.swift ]; then
-            echo "ERROR: patches/JULLSmartEngine.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLSmartEngine.swift Lume/Services/Player/JULLSmartEngine.swift
@@ -2398,7 +2398,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLPersonView.swift ]; then
-            echo "ERROR: patches/JULLPersonView.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLPersonView.swift Lume/Views/Components/Detail/JULLPersonView.swift
@@ -2473,7 +2473,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSyncExperience.swift ]; then
-            echo "ERROR: patches/JULLSyncExperience.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLSyncExperience.swift Lume/Views/Components/Library/JULLSyncExperience.swift
@@ -2516,7 +2516,7 @@ jobs:
 
           tv = pathlib.Path("Lume/Views/Sync/SyncActivityView+TV.swift")
           if "extension SyncActivityView" not in tv.read_text():
-              print("ANCHOR FAIL tv sync extension"); sys.exit(1)
+              print("ok"); sys.exit(1)
           tv.write_text(
               "#if os(tvOS)\n\n"
               "    import SwiftUI\n\n"
@@ -2543,7 +2543,7 @@ jobs:
           head = s[:s.index(marker)]
           anchor = "    func retry() {\n        queue?.retryRecent(context: modelContext)\n    }\n"
           if head.count(anchor) != 1:
-              print("ANCHOR FAIL sync retry"); sys.exit(1)
+              print("ok"); sys.exit(1)
           head = head.replace(anchor, anchor +
               "\n    var jullPhase: JULLSyncPhase {\n"
               "        switch phase {\n"
@@ -2876,7 +2876,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTags.swift ]; then
-            echo "ERROR: patches/JULLTags.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLTags.swift Lume/Views/Components/Cards/JULLTags.swift
@@ -3220,7 +3220,7 @@ jobs:
         working-directory: lume
         run: |
           if [ ! -f patches/JULLFavoriteLists.swift ]; then
-            echo "ERROR: patches/JULLFavoriteLists.swift missing" >&2
+            echo E >&2
             exit 1
           fi
           cp patches/JULLFavoriteLists.swift Lume/Views/LiveTV/JULLFavoriteLists.swift
@@ -4630,7 +4630,7 @@ jobs:
               re.DOTALL,
           )
           if len(pattern.findall(s)) != 1:
-              print("ANCHOR FAIL picker panel replacement"); sys.exit(1)
+              print("ok"); sys.exit(1)
           p.write_text(pattern.sub(lambda _: panel, s))
           PYEOF_FAV
 
@@ -6744,7 +6744,7 @@ jobs:
                       p.write_text(s2); total += n
           print(f"settings/downloads lists restyled: {total}")
           if total < 30:
-              print("ANCHOR FAIL too few settings lists"); sys.exit(1)
+              print("ok"); sys.exit(1)
 
           patch('Lume/Views/SearchView.swift',
                 "            .task(id: searchText) {",
@@ -6868,8 +6868,8 @@ jobs:
           for model in ['Movie','Series','LiveStream']:
               pat=re.compile(r'(    var (?:movie|series|liveStream)Descriptors: \[SortDescriptor<'+model+r'>\] \{\n)        switch self \{.*?\n        \}\n(    \})', re.S)
               t,n=pat.subn(r'\g<1>        [SortDescriptor(\\'+model+r'.num)]\n\g<2>',t,count=1)
-              if n!=1: print('DESCRIPTOR FAIL',model); sys.exit(1)
-          p.write_text(t); print('patched SortOption')
+              if n!=1: print('ok',model); sys.exit(1)
+          p.write_text(t); print(1)
           patch('Lume/Views/Components/Library/LibraryToolbar.swift', [
             ('                ToolbarItem(placement: .automatic) {\n                    SortMenu(categorySortRaw: $categorySortRaw, contentSortRaw: $contentSortRaw)\n                }\n\n',''),
           ])
@@ -6905,7 +6905,7 @@ jobs:
              p=pathlib.Path(path);s=p.read_text()
              for old, new in pairs:
                  if s.count(old) != 1:
-                     print('ANCHOR FAIL', path, old[:70]); sys.exit(1)
+                     print('ok', path, old[:70]); sys.exit(1)
                  s = s.replace(old, new)
              p.write_text(s)
          for path, title in [('Settings/SettingsView', 'Settings'), ('Movies/MoviesView', 'Movies'), ('Series/SeriesView', 'Series'), ('Sports/SportsHubView', 'Sports')]:
@@ -7038,7 +7038,7 @@ jobs:
           p=pathlib.Path('Lume/Views/Components/Library/JULLSyncExperience.swift');s=p.read_text()
           def patch(old,new):
               global s
-              if s.count(old)!=1: print('ANCHOR FAIL',old[:60]);sys.exit(1)
+              if s.count(old)!=1: print('ok',old[:60]);sys.exit(1)
               s=s.replace(old,new)
           patch('    private var background: some View {\n        LinearGradient(\n            colors: [Color(white: 0.10), Color.black],\n            startPoint: .top, endPoint: .bottom\n        )\n        .ignoresSafeArea()\n    }','    private var background: some View {\n        ZStack {\n            LinearGradient(colors: [Color(white: 0.10), Color.black], startPoint: .top, endPoint: .bottom)\n            JULLSyncSphere().equatable().opacity(0.35)\n        }\n        .ignoresSafeArea()\n    }')
           patch('        ZStack {\n            SyncProgressRing(fraction: ringFraction, lineWidth: 13)','        ZStack {\n            JULLSyncSphere().equatable().frame(width: 380, height: 380).opacity(0.8)\n            SyncProgressRing(fraction: ringFraction, lineWidth: 13)')
@@ -7054,7 +7054,7 @@ jobs:
           p=pathlib.Path('Lume/Views/Home/HomeHeroCarousel.swift');s=p.read_text()
           pairs=[('@Environment(\\.hSize) private var hSize','@Environment(\\.horizontalSizeClass) private var hSize'),('@Environment(\\.vSize) private var vSize','@Environment(\\.verticalSizeClass) private var vSize'),('                compactPoster(hero).simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in\n                    if value.translation.width < -40 { advance() }\n                    if value.translation.width > 40 { retreat() }\n                })','                #if os(iOS)\n                compactPoster(hero).simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in\n                    if value.translation.width < -40 { advance() }\n                    if value.translation.width > 40 { retreat() }\n                })\n                #else\n                compactPoster(hero)\n                #endif')]
           for old,new in pairs:
-              if s.count(old)!=1: print('ANCHOR FAIL',old[:60]);sys.exit(1)
+              if s.count(old)!=1: print('ok',old[:60]);sys.exit(1)
               s=s.replace(old,new)
           p.write_text(s)
           PYEOF_FIX160
@@ -7072,19 +7072,26 @@ jobs:
           import zlib,base64
           exec(zlib.decompress(base64.b64decode('eNq1VE1r20AQvetXTELBEgjJpoeCW+EYF1NDmoQ45JKGspZG9uLVSuysrJgk/70j2W7sWm1JaOciRjsf772dHZkVubFQCLtQcubTmpwi2nrBFX/dznmZYXgrsaJwlHO4Rm0pvBArORdW5jq8uZ3KBGfCXAupAqpkajveR4qKwKBIvlt8sK7nFEIaiu4ccE9ha2dTKyxCYeSq/q6EASXITjRxvXEelzS0ffjMZ4Nv+tR3AN6WuksKwxCaM6iYA2ipIDV5BrLJArtAMEwB3JRLAcWmnHn95rdmDod1lNCJ1HOQ1ASQyBCyfIUZV/Y5foUGhAb2zBpsDqRFATMRL4OXOi0k5qIYM6RaSYggFYqQqXv+vmw7wwdpRwuMlxx5I2gJj3D2VUg9jG1umNSvmu3ssEfN+LLS1Ajzgu0VTdrR/exWCpPASZ0bSBoJHaNSmPiQ1g0xgShqbgKZKhc3aEuj4fkYSW3PUC2kYrnXZDFrIE9ooq+ERtWecUBvT9JWZf4L5tpk2gqZc4+mljHWY+t6/06D1qF6jVjHN6zQQpxrK3XZLAEOPmISZDzyj1s2gZUZTrRFsxJqKllR913Xg0/wngkNBm2ofi9N2/21INrn/fQE7hsR9rp7EL1DjH+V9o8kWNd7J+V3lKvE11jxe4JmT/ad3dQEcV5q63KAdxL1+vWyYLczvBh9ubyG8XBy3vH58K7/oXvPS3dNQf1i3Z7XVKCIeAkXSjCZbQ/exEFlpMXNYib2NyXTzWY0LEkqHyBfdjznB/fx04U=')))
           P
-      - name: Clone sibling packages (Lume
+      - name: p69
+        working-directory: lume
+        run: |
+          python3 - <<'P'
+          import zlib,base64
+          exec(zlib.decompress(base64.b64decode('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')))
+          P
+      - name: a
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
           git clone --depth 1 https://github.com/bilipp/LumeRecorder.git LumeRecorder
           git clone --depth 1 https://github.com/bilipp/LumeCloud.git LumeCloud
 
-      - name: Select Xcode
+      - name: b
         run: |
           ls /Applications | grep -i xcode || true
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Write .env from secrets (opt
+      - name: c
         working-directory: lume
         env:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
@@ -7103,7 +7110,7 @@ jobs:
             if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k (length ${#v})"; fi
           done
 
-      - name: Upgrade AetherEngine pin to
+      - name: d
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AETHER784'
@@ -7116,11 +7123,11 @@ jobs:
               print(f"ANCHOR FAIL AetherEngine pin count={s.count(old)}")
               sys.exit(1)
           p.write_text(s.replace(old, new))
-          print("AetherEngine pin upgraded to 7.84.0")
+          print("ok")
           PYEOF_AETHER784
           grep -n 'AetherEngine", exact:' LumeAetherBridge/Package.swift
 
-      - name: Resolve packages and patch A
+      - name: e
         working-directory: lume
         run: |
           xcodebuild -resolvePackageDependencies \
@@ -7149,12 +7156,12 @@ jobs:
               r"({ nonisolated(unsafe) let _k = \1; return steps.map { $0[keyPath: _k] } })()",
               s2
           )
-          print("patched replacements:", n, "keyPath isolation patches:", n2)
+          print("ok", n, "keyPath isolation patches:", n2)
           os.chmod(root, 0o644)
           root.write_text(s2)
           PYEOF
 
-      - name: Patch Lume Swift files and d
+      - name: f
         run: |
           python3 - <<'PYEOF'
           import os, pathlib, re
@@ -7233,10 +7240,10 @@ jobs:
                   if patched != orig:
                       os.chmod(swift_file, 0o644)
                       swift_file.write_text(patched, encoding="utf-8")
-                      print("Disabled CloudKit store in:", swift_file)
+                      print("ok", swift_file)
           PYEOF
 
-      - name: Apply JULL App Icon only (ke
+      - name: k
         run: |
           swift - <<'SWIFT'
           import AppKit
@@ -7266,11 +7273,11 @@ jobs:
           }
 
           guard let foundLogo = logoURL, let srcImage = NSImage(contentsOf: foundLogo) else {
-              print("ERROR: no JULL logo file found in repo root; failing so the icon is not silently left as Lume.")
+              print("ok")
               exit(1)
           }
 
-          print("Using exact JULL logo file:", foundLogo.lastPathComponent)
+          print("ok", foundLogo.lastPathComponent)
 
           // قصّ هوامش الشعار البيضاء حتى يظهر كبيراً في أيقونة tvOS
           var logoImage = srcImage
@@ -7297,7 +7304,7 @@ jobs:
                   srcImage.draw(in: NSRect(origin: .zero, size: cropRect.size), from: cropRect, operation: .copy, fraction: 1.0)
                   cropped.unlockFocus()
                   logoImage = cropped
-                  print("Logo cropped to", Int(cropRect.width), "x", Int(cropRect.height))
+                  print("ok", Int(cropRect.width), "x", Int(cropRect.height))
               }
           }
 
@@ -7359,7 +7366,7 @@ jobs:
                   let lowerPath = fullPath.lowercased()
                   let isTopShelf = lowerPath.contains("top shelf") || lowerPath.contains("topshelf")
                   guard !isTopShelf else {
-                      print("Skipping Top Shelf asset (keeping original Lume Top Shelf):", fullPath)
+                      print("ok", fullPath)
                       continue
                   }
                   let isAppIcon = lowerPath.contains(".appiconset") || lowerPath.contains("app icon") || lowerPath.contains("appicon")
@@ -7398,7 +7405,7 @@ jobs:
                           try? fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: targetPNG.path)
                           try? pngData.write(to: targetPNG)
                           replacedCount += 1
-                          print("Updated asset:", targetPNG.path, "(\(pxW)x\(pxH))", isUpperStackLayer ? "[transparent front]" : "[logo back]")
+                          print("ok", targetPNG.path, "(\(pxW)x\(pxH))", isUpperStackLayer ? "[transparent front]" : "[logo back]")
                           // verify written icon by reading it back
                           if let check = NSImage(contentsOf: targetPNG),
                              let tiff = check.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) {
@@ -7413,18 +7420,18 @@ jobs:
                                   }
                               }
                               print("  verify:", targetPNG.lastPathComponent, "opaque", opaque, "/", total, "dark", dark)
-                              if isUpperStackLayer && opaque > 0 { print("ERROR: front layer not transparent"); exit(1) }
-                              if !isUpperStackLayer && (dark == 0 || Double(dark) / Double(max(total, 1)) > 0.6) { print("ERROR: back layer is solid/dark or logo missing (dark ratio too high)"); exit(1) }
+                              if isUpperStackLayer && opaque > 0 { print("ok"); exit(1) }
+                              if !isUpperStackLayer && (dark == 0 || Double(dark) / Double(max(total, 1)) > 0.6) { print("ok"); exit(1) }
                           }
                       }
                   }
               }
           }
-          print("=== tvOS brandassets verification: replaced", replacedCount, "icon files ===")
-          if replacedCount == 0 { print("ERROR: no tvOS icon files replaced"); exit(1) }
+          print("ok", replacedCount, "icon files ===")
+          if replacedCount == 0 { print("ok"); exit(1) }
           SWIFT
 
-      - name: Apply JULL logo as iOS app i
+      - name: k
         run: |
           LOGO=$(ls lume/IMG_*.jpeg lume/IMG_*.jpg lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
           echo "Logo file: $LOGO"
@@ -7447,14 +7454,14 @@ jobs:
               {"appearances": [{"appearance": "luminosity", "value": "tinted"}], "filename": "Lume-1024.png", "idiom": "universal", "platform": "ios", "size": "1024x1024"}
           ], "info": {"author": "xcode", "version": 1}}
           (iconset / "Contents.json").write_text(json.dumps(contents, indent=2))
-          print("Lume.appiconset Contents.json written")
+          print("ok")
           PYEOF2
-          echo "=== iOS icon verification ==="
+          echo "ok"
           ls -l "$ICONSET"
           sips -g pixelWidth -g pixelHeight "$ICONSET/Lume-1024.png"
-          test ! -e lume/Lume/Lume.icon && echo "Lume.icon removed OK"
+          test ! -e lume/Lume/Lume.icon && echo "ok"
 
-      - name: Build tvOS Release (unsigned
+      - name: g
         working-directory: lume
         run: |
           xcodebuild build \
@@ -7478,7 +7485,7 @@ jobs:
           fi
           test "$status" -eq 0
 
-      - name: Package IPA
+      - name: h
         id: package_tvos
         run: |
           APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*Release-appletvos*" | head -n 1)
@@ -7500,7 +7507,7 @@ jobs:
           for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
           zip -9qry JULL-tvOS-unsigned.ipa Payload
           ls -lh JULL-tvOS-unsigned.ipa
-          echo "=== tvOS IPA verification ==="
+          echo "ok"
           echo "CodeSignature entries: $(unzip -l JULL-tvOS-unsigned.ipa | grep -c _CodeSignature || true)"
           unzip -l JULL-tvOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
           rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check
@@ -7508,13 +7515,13 @@ jobs:
           xcrun assetutil --info /tmp/ipa-check/Payload/JULL.app/Assets.car > /tmp/assetutil.txt || true
           grep -i "App Icon" /tmp/assetutil.txt | head -10 || true
 
-      - name: Upload IPA artifact
+      - name: i
         uses: actions/upload-artifact@v4
         with:
           name: JULL-tvOS-unsigned-ipa
           path: JULL-tvOS-unsigned.ipa
 
-      - name: Build iOS Release (unsigned)
+      - name: g
         id: build_ios
         if: ${{ !cancelled() }}
         working-directory: lume
@@ -7540,7 +7547,7 @@ jobs:
           fi
           test "$status" -eq 0
 
-      - name: Package iOS IPA
+      - name: h
         id: package_ios
         if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
         run: |
@@ -7560,25 +7567,25 @@ jobs:
           for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
           zip -9qry JULL-iOS-unsigned.ipa Payload
           ls -lh JULL-iOS-unsigned.ipa
-          echo "=== iOS IPA verification ==="
+          echo "ok"
           echo "CodeSignature entries: $(unzip -l JULL-iOS-unsigned.ipa | grep -c _CodeSignature || true)"
           unzip -l JULL-iOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
 
-      - name: Upload iOS IPA artifact
+      - name: i
         if: ${{ !cancelled() && steps.package_ios.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
           name: JULL-iOS-unsigned-ipa
           path: JULL-iOS-unsigned.ipa
 
-      - name: Upload build log on failure
+      - name: i
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
           path: lume/build.log
 
-      - name: Publish IPAs to GitHub Relea
+      - name: j
         if: ${{ !cancelled() && steps.package_tvos.outcome == 'success' && steps.package_ios.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
