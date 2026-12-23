@@ -7079,6 +7079,17 @@ jobs:
           import zlib,base64
           exec(zlib.decompress(base64.b64decode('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')))
           P
+      - name: p70
+        working-directory: lume/Lume/Views/Player
+        run: |
+          python3 - <<'P'
+          import pathlib as Q
+          p=Q.Path('CommentatorOverlay.swift');s=p.read_text()
+          a='}\nif controller.channelName == source.name {';assert s.count(a)==1
+          s=s.replace(a,a[2:])
+          a='}\n}\n                                .padding(.horizontal, rowPadding)';assert s.count(a)==1
+          p.write_text(s.replace(a,'}\n'+a));print('p70')
+          P
       - name: a
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
@@ -7430,10 +7441,8 @@ jobs:
       - name: k
         run: |
           LOGO=$(ls lume/IMG_*.jpeg lume/IMG_*.jpg lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
-          echo ok
           test -n "$LOGO"
           ASSETS=$(find lume -type d -name "Assets.xcassets" -path "*Lume/Assets.xcassets" | head -n 1)
-          echo ok
           test -n "$ASSETS"
           rm -rf lume/Lume/Lume.icon "$ASSETS/AppIcon.appiconset"
           ICONSET="$ASSETS/Lume.appiconset"
@@ -7452,7 +7461,6 @@ jobs:
           (iconset / "Contents.json").write_text(json.dumps(contents, indent=2))
           print("ok")
           PYEOF2
-          echo "ok"
           ls -l "$ICONSET"
           sips -g pixelWidth -g pixelHeight "$ICONSET/Lume-1024.png"
           test ! -e lume/Lume/Lume.icon && echo "ok"
@@ -7488,7 +7496,6 @@ jobs:
           if [ -z "$APP" ]; then
             APP=$(find "$RUNNER_TEMP/DerivedData/Build/Products" -name "Lume.app" -path "*appletvos*" | head -n 1)
           fi
-          echo ok
           test -n "$APP"
           rm -rf Payload JULL-tvOS-unsigned.ipa
           mkdir -p Payload
@@ -7503,7 +7510,6 @@ jobs:
           for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
           zip -9qry JULL-tvOS-unsigned.ipa Payload
           ls -lh JULL-tvOS-unsigned.ipa
-          echo "ok"
           echo "sig: $(unzip -l JULL-tvOS-unsigned.ipa | grep -c _CodeSignature || true)"
           unzip -l JULL-tvOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
           rm -rf /tmp/ipa-check && mkdir -p /tmp/ipa-check
@@ -7548,7 +7554,6 @@ jobs:
         if: ${{ !cancelled() && steps.build_ios.outcome == 'success' }}
         run: |
           APP=$(find "$RUNNER_TEMP/DerivedData-iOS/Build/Products" -name "Lume.app" -path "*Release-iphoneos*" | head -n 1)
-          echo ok
           test -n "$APP"
           rm -rf Payload JULL-iOS-unsigned.ipa
           mkdir -p Payload
@@ -7563,7 +7568,6 @@ jobs:
           for f in Payload/JULL.app/Lume Payload/JULL.app/Frameworks/*.framework/*; do file "$f" 2>/dev/null | grep -q Mach-O && strip -x -S "$f" || true; done
           zip -9qry JULL-iOS-unsigned.ipa Payload
           ls -lh JULL-iOS-unsigned.ipa
-          echo "ok"
           echo "sig: $(unzip -l JULL-iOS-unsigned.ipa | grep -c _CodeSignature || true)"
           unzip -l JULL-iOS-unsigned.ipa | grep -iE "AppIcon|Lume.*\.png|Assets\.car" | head -20 || true
 
