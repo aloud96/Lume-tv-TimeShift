@@ -18,7 +18,7 @@ jobs:
         with:
           path: lume
 
-      - name: Unzip project if uploaded as ZIP
+      - name: Unzip project if uploaded as
         working-directory: lume
         run: |
           if [ ! -d Lume.xcodeproj ] && [ -f JULL-Lume-v1.zip ]; then
@@ -26,13 +26,13 @@ jobs:
           fi
           ls
 
-      - name: Apply commentator PiP overlay patch
+      - name: Apply commentator PiP overla
         run: |
           if [ -f lume/patches/CommentatorOverlay.swift ]; then
             cp lume/patches/CommentatorOverlay.swift lume/Lume/Views/Player/CommentatorOverlay.swift
           fi
 
-      - name: Commentator icon in control row and modal panel
+      - name: Commentator icon in control
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -65,7 +65,7 @@ jobs:
           PYEOF
 
 
-      - name: JULL commentator on iPhone
+      - name: commentator on iPhone
         working-directory: lume
         run: |
           python3 - <<'PYEOF_IOS_COMM'
@@ -78,10 +78,10 @@ jobs:
               print(f"ANCHOR FAIL iOS commentator count={s.count(old)}")
               sys.exit(1)
           p.write_text(s.replace(old, new))
-          print("patched FullScreenPlayerView: commentator on iOS")
+          print("ok")
           PYEOF_IOS_COMM
 
-      - name: TimeShift studio main picture pause
+      - name: TimeShift studio main pictur
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TS'
@@ -105,7 +105,7 @@ jobs:
               print(f"ANCHOR FAIL NowPlayingService detachTransport count={s.count(old)}")
               sys.exit(1)
           p.write_text(s.replace(old, new))
-          print("patched NowPlayingService for TimeShift studio")
+          print("ok")
           PYEOF_TS
 
       - name: Apply stream quality report
@@ -324,7 +324,7 @@ jobs:
           PYEOF_EPG
 
 
-      - name: Apply JULL Apple native design
+      - name: Apply JULL Apple native desi
         working-directory: lume
         run: |
           python3 - <<'PYEOF_APPLE'
@@ -459,7 +459,7 @@ jobs:
                 '        #if os(macOS) || os(tvOS) || os(iOS)\n')
           PYEOF2
 
-      - name: Apply in-app API keys settings
+      - name: Apply in-app API keys settin
         working-directory: lume
         run: |
           if [ ! -f patches/APIKeysSettingsView.swift ]; then
@@ -701,7 +701,7 @@ jobs:
           PYEOF_TRAKT_MINI
 
 
-      - name: Trakt connect without client secret
+      - name: Trakt connect without client
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_PKCE'
@@ -836,7 +836,7 @@ jobs:
                 '        guard let clientID, var components = URLComponents(string: (auth ? authBaseURL : baseURL) + path) else {\n')
           PYEOF_TRAKT_PKCE
 
-      - name: JULL Trakt client ID injection without secret
+      - name: Trakt client ID injection wi
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_INJECT'
@@ -867,7 +867,7 @@ jobs:
           print('trakt inject patched')
           PYEOF_TRAKT_INJECT
 
-      - name: VOD source picker filters and badges
+      - name: VOD source picker filters an
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AIO'
@@ -1045,7 +1045,7 @@ jobs:
                 '            // Secondary follows the row\'s text, so it reads on a focused\n')
           PYEOF_AIO
 
-      - name: JULL source picker progressive rendering
+      - name: source picker progressive re
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PICKER_PERF'
@@ -1107,7 +1107,7 @@ jobs:
                 '        .onChange(of: sort) { _, _ in displayedCount = 60; recomputeVisible() }\n')
           PYEOF_PICKER_PERF
 
-      - name: JULL Arabic tokenized search and Arabic search UI
+      - name: Arabic tokenized search and
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AR_SEARCH'
@@ -1218,7 +1218,7 @@ jobs:
                 '\n' + helper)
           PYEOF_AR_SEARCH
 
-      - name: JULL IPTV-only login
+      - name: IPTV-only login
         working-directory: lume
         run: |
           python3 - <<'PYEOF_IPTV_ONLY'
@@ -1286,7 +1286,7 @@ jobs:
                 '                            ForEach([LoginSourceType.xtream, .m3u], id: \\.self) { type in\n')
           PYEOF_IPTV_ONLY
 
-      - name: JULL instant detail pages and larger sync batches
+      - name: instant detail pages and lar
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SMOOTH'
@@ -1331,7 +1331,7 @@ jobs:
                 '    let batchSize = 6000\n')
           PYEOF_SMOOTH
 
-      - name: Fix inverted up/down channel surfing default
+      - name: Fix inverted up/down channel
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1359,7 +1359,7 @@ jobs:
           print("Up/down channel surfing default fixed to list order")
           PYEOF
 
-      - name: Rename Lume Pro to JULL Pro in user-visible strings
+      - name: Rename Lume Pro to JULL Pro
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1375,7 +1375,7 @@ jobs:
           print("JULL Pro replacements:", count)
           PYEOF
 
-      - name: JULL identity everywhere and mini guide channel tap
+      - name: identity everywhere and mini
         working-directory: lume
         run: |
           python3 - <<'PYEOF_JULL_ID'
@@ -1549,7 +1549,7 @@ jobs:
               assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
           PYEOF_JULL_ID
 
-      - name: Sports match sources ranking and candidate fallback
+      - name: Sports match sources ranking
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1699,7 +1699,7 @@ jobs:
                 helpers + "    /// Orders channels by tier, then score, then proximity to kickoff, and marks\n")
           PYEOF
 
-      - name: Lighten tvOS player overlay rendering
+      - name: Lighten tvOS player overlay
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1737,7 +1737,7 @@ jobs:
               "    #endif\n")
           PYEOF
 
-      - name: Phone to Apple TV encrypted data transfer
+      - name: Phone to Apple TV encrypted
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTransfer.swift ]; then
@@ -1769,7 +1769,7 @@ jobs:
                 "\t<key>TMDBAccessToken</key>\n")
           PYEOF
 
-      - name: JULL native theme settings
+      - name: native theme settings
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTheme.swift ]; then
@@ -1843,7 +1843,7 @@ jobs:
                 "                TVTopShelfSettingsSection()\n")
           PYEOF
 
-      - name: Program search and match reminders
+      - name: Program search and match rem
         working-directory: lume
         run: |
           for f in JULLProgramSearch JULLMatchReminder; do
@@ -1935,7 +1935,7 @@ jobs:
                 "            VStack(alignment: .leading, spacing: 3) {\n")
           PYEOF
 
-      - name: JULL perf image cap Arabic search and timing
+      - name: perf image cap Arabic search
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLPerf.swift" ]; then
@@ -2261,7 +2261,7 @@ jobs:
                 "        }\n")
           PYEOF
 
-      - name: JULL professional rating badges and hero consistency
+      - name: professional rating badges a
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLRatingBadges.swift" ]; then
@@ -2306,7 +2306,7 @@ jobs:
           ])
           PYEOF2
 
-      - name: JULL Nowseen numbered trending and card progress
+      - name: Nowseen numbered trending an
         working-directory: lume
         run: |
           python3 - <<'PYEOF3'
@@ -2343,7 +2343,7 @@ jobs:
           PYEOF3
 
 
-      - name: JULL ratings row never silently vanishes
+      - name: ratings row never silently v
         working-directory: lume
         run: |
           python3 - <<'PYEOF4'
@@ -2385,7 +2385,7 @@ jobs:
           ])
           PYEOF4
 
-      - name: JULL smart engine selection for HDR and Atmos
+      - name: smart engine selection for H
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSmartEngine.swift ]; then
@@ -2426,7 +2426,7 @@ jobs:
           ])
           PYEOF_SMART
 
-      - name: JULL picture engine choice from commentator studio
+      - name: picture engine choice from c
         working-directory: lume
         run: |
           python3 - <<'PYEOF_ENGINE'
@@ -2448,7 +2448,7 @@ jobs:
           p.write_text(s.replace(old, new))
           PYEOF_ENGINE
 
-      - name: JULL actor page and hero rating pills
+      - name: actor page and hero rating p
         working-directory: lume
         run: |
           if [ ! -f patches/JULLPersonView.swift ]; then
@@ -2525,7 +2525,7 @@ jobs:
           ])
           PYEOF_PERSON
 
-      - name: JULL sync theme, background sync and top-bar button
+      - name: sync theme, background sync
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSyncExperience.swift ]; then
@@ -2629,7 +2629,7 @@ jobs:
               "#endif\n")
           PYEOF_SYNC
 
-      - name: JULL QR receive on first-run Add Playlist (tvOS)
+      - name: QR receive on first-run Add
         working-directory: lume
         run: |
           python3 - <<'PYEOF_QR'
@@ -2696,7 +2696,7 @@ jobs:
           p.write_text(s)
           PYEOF_QR
 
-      - name: JULL barcode first on TV sync setup
+      - name: barcode first on TV sync set
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SYNCSETUP'
@@ -2745,7 +2745,7 @@ jobs:
           p.write_text(s)
           PYEOF_SYNCSETUP
 
-      - name: JULL EPG live programme colour and pair sync memory
+      - name: EPG live programme colour an
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EPG'
@@ -2783,7 +2783,7 @@ jobs:
           ])
           PYEOF_EPG
 
-      - name: JULL Chillio-style rating votes and play arrangement
+      - name: Chillio-style rating votes a
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CHILLIO'
@@ -2930,7 +2930,7 @@ jobs:
           ])
           PYEOF_CHILLIO
 
-      - name: JULL movie and series tags
+      - name: movie and series tags
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTags.swift ]; then
@@ -3041,7 +3041,7 @@ jobs:
                 "            JULLTagChipsRow(titleKey: \"series:\\(series.id)\", title: series.name)\n")
           PYEOF_TAGS
 
-      - name: JULL smooth channel focus up and down
+      - name: smooth channel focus up and
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FOCUS'
@@ -3136,7 +3136,7 @@ jobs:
                 "            if target != sync.mirror {\n")
           PYEOF_FOCUS
 
-      - name: JULL iPhone commentator in control bar and arrange folders entry
+      - name: iPhone commentator in contro
         working-directory: lume
         run: |
           python3 - <<'PYEOF_ARRANGE'
@@ -3236,7 +3236,7 @@ jobs:
               ])
           PYEOF_ARRANGE
 
-      - name: JULL iPhone player controls anchored low
+      - name: iPhone player controls ancho
         working-directory: lume
         run: |
           python3 - <<'PYEOF_LOWCTRL'
@@ -3265,7 +3265,7 @@ jobs:
               print(f"patched {name}: controls anchored low on iOS")
           PYEOF_LOWCTRL
 
-      - name: JULL EXTGR group directive in M3U parser
+      - name: EXTGR group directive in M3U
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EXTGR'
@@ -3279,7 +3279,7 @@ jobs:
           p.write_text(s.replace(old, new))
           PYEOF_EXTGR
 
-      - name: JULL live favorite lists and folder rename
+      - name: live favorite lists and fold
         working-directory: lume
         run: |
           if [ ! -f patches/JULLFavoriteLists.swift ]; then
@@ -3394,7 +3394,7 @@ jobs:
           ])
           PYEOF_FAVLISTS
 
-      - name: JULL content management tvOS crash and focus fix
+      - name: content management tvOS cras
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CONTENT'
@@ -3475,7 +3475,7 @@ jobs:
           ])
           PYEOF_CONTENT
 
-      - name: JULL compact Next Episode card clear of subtitles
+      - name: compact Next Episode card cl
         working-directory: lume
         run: |
           python3 - <<'PYEOF_NEXTCARD'
@@ -3549,7 +3549,7 @@ jobs:
           PYEOF_NEXTCARD
 
 
-      - name: JULL easy sync/reminder fix
+      - name: easy sync/reminder fix
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EASYSYNC'
@@ -3608,7 +3608,7 @@ jobs:
           PYEOF_EASYSYNC
 
 
-      - name: JULL first live category/rail
+      - name: first live category/rail
         working-directory: lume
         run: |
           python3 - <<'PYEOF_LIVECAT'
@@ -3822,7 +3822,7 @@ jobs:
           PYEOF_LIVECAT
 
 
-      - name: JULL live audio track switch in place and verified
+      - name: live audio track switch in p
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AUDIOSWITCH'
@@ -3914,7 +3914,7 @@ jobs:
           PYEOF_AUDIOSWITCH
 
 
-      - name: JULL live pinned recently added section
+      - name: live pinned recently added s
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PINNED'
@@ -4186,7 +4186,7 @@ jobs:
           PYEOF_PINNED
 
 
-      - name: JULL coloured EPG guide blocks
+      - name: coloured EPG guide blocks
         working-directory: lume
         run: |
           python3 - <<'PYEOF_GUIDE'
@@ -4413,7 +4413,7 @@ jobs:
           PYEOF_GUIDE
 
 
-      - name: JULL favourites panel UHF
+      - name: favourites panel UHF
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FAV'
@@ -4734,7 +4734,7 @@ jobs:
           PYEOF_FAV
 
 
-      - name: JULL watch history held touches survive kill
+      - name: watch history held touches s
         working-directory: lume
         run: |
           python3 - <<'PYEOF_HISTORY'
@@ -4796,7 +4796,7 @@ jobs:
           PYEOF_HISTORY
 
 
-      - name: JULL favourites panel tvOS-only focus guards
+      - name: favourites panel tvOS-only f
         working-directory: lume
         run: |
           python3 - <<'PYEOF_GUARD'
@@ -4827,7 +4827,7 @@ jobs:
                 "        #endif\n")
           PYEOF_GUARD
 
-      - name: JULL Claude live browse
+      - name: Claude live browse
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEDESIGN'
@@ -5314,7 +5314,7 @@ jobs:
           patch(rail, '                    title: Text("Recordings"),\n', '                    title: Text("التسجيلات"),\n')
           PYEOF_CLAUDEDESIGN
 
-      - name: JULL channels sync first with honest percentage
+      - name: channels sync first with hon
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CHANNFIRST'
@@ -5453,7 +5453,7 @@ jobs:
                 '        }\n')
           PYEOF_CHANNFIRST
 
-      - name: JULL live sibling failover on terminal failure
+      - name: live sibling failover on ter
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FAILOVER'
@@ -5573,7 +5573,7 @@ jobs:
                 '    }\n')
           PYEOF_FAILOVER
 
-      - name: JULL Claude iPhone live/home
+      - name: Claude iPhone live/home
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEIPHONE'
@@ -6363,7 +6363,7 @@ jobs:
 
           PYEOF_CLAUDEIPHONE
 
-      - name: JULL Claude iPhone wide/sync
+      - name: Claude iPhone wide/sync
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEWIDE'
@@ -6755,7 +6755,7 @@ jobs:
 
           PYEOF_CLAUDEWIDE
 
-      - name: JULL Claude design complete surfaces
+      - name: Claude design complete surfa
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDECOMPLETE'
@@ -6966,7 +6966,7 @@ jobs:
               s = s.replace(".lineLimit(1)", ".lineLimit(2)\n                        .fixedSize(horizontal: false, vertical: true)", 1)
               p.write_text(s)
           PYEOF_CLAUDECOMPLETE
-      - name: JULL provider order/commentator reset
+      - name: provider order/commentator r
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PROVIDER'
@@ -7016,7 +7016,7 @@ jobs:
           ])
           PYEOF_PROVIDER
 
-      - name: JULL Claude polish 156
+      - name: Claude polish 156
         working-directory: lume
         run: |
          python3 - <<'PYEOF_POLISH'
@@ -7150,7 +7150,7 @@ jobs:
              }
              /// Warms the cache for the slides on either side so they appear instantly.''')])
          PYEOF_POLISH
-      - name: JULL sync sphere background
+      - name: sync sphere background
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SPHERE'
@@ -7166,7 +7166,19 @@ jobs:
           s+='\n/// كرة نقاط شامبين مرسومة أصلاً: حواف كثيفة ووسط فارغ تسكنه النسبة.\nstruct JULLSyncSphere: View, Equatable {\n    var body: some View {\n        Canvas { ctx, size in\n            let r = min(size.width, size.height) / 2\n            let c = CGPoint(x: size.width / 2, y: size.height / 2)\n            func h(_ i: Int, _ k: Double) -> Double {\n                let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453\n                return v - floor(v)\n            }\n            for i in 0..<5200 {\n                let y = 1 - 2 * h(i, 1), rad = sqrt(max(0, 1 - y * y)), th = h(i, 2) * 6.283185\n                let x = cos(th) * rad, z = sin(th) * rad, d = sqrt(x * x + y * y)\n                if z < -0.25 || d < 0.40 { continue }\n                var rim = min(1, max(0, (d - 0.40) / 0.45)); rim = rim * rim * (3 - 2 * rim)\n                let hh = h(i, 3), dot = 0.6 + 1.4 * rim * hh\n                let p = CGPoint(x: c.x + x * r, y: c.y + y * r)\n                ctx.fill(Path(ellipseIn: CGRect(x: p.x - dot, y: p.y - dot, width: 2 * dot, height: 2 * dot)),\n                         with: .color(JULLDesign.champagne.opacity((0.05 + 0.9 * rim) * (0.4 + 0.6 * hh))))\n            }\n        }\n        .accessibilityHidden(true)\n    }\n}\n'
           p.write_text(s)
           PYEOF_SPHERE
-      - name: Clone sibling packages (LumeEngine / LumeRecorder / LumeCloud)
+      - name: hero compile fix 160
+        working-directory: lume
+        run: |
+          python3 - <<'PYEOF_FIX160'
+          import pathlib,sys
+          p=pathlib.Path('Lume/Views/Home/HomeHeroCarousel.swift');s=p.read_text()
+          pairs=[('@Environment(\\.hSize) private var hSize','@Environment(\\.horizontalSizeClass) private var hSize'),('@Environment(\\.vSize) private var vSize','@Environment(\\.verticalSizeClass) private var vSize'),('                compactPoster(hero).simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in\n                    if value.translation.width < -40 { advance() }\n                    if value.translation.width > 40 { retreat() }\n                })','                #if os(iOS)\n                compactPoster(hero).simultaneousGesture(DragGesture(minimumDistance: 40).onEnded { value in\n                    if value.translation.width < -40 { advance() }\n                    if value.translation.width > 40 { retreat() }\n                })\n                #else\n                compactPoster(hero)\n                #endif')]
+          for old,new in pairs:
+              if s.count(old)!=1: print('ANCHOR FAIL',old[:60]);sys.exit(1)
+              s=s.replace(old,new)
+          p.write_text(s)
+          PYEOF_FIX160
+      - name: Clone sibling packages (Lume
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
           git clone --depth 1 https://github.com/bilipp/LumeRecorder.git LumeRecorder
@@ -7178,7 +7190,7 @@ jobs:
           sudo xcode-select -s /Applications/Xcode.app
           xcodebuild -version
 
-      - name: Write .env from secrets (optional)
+      - name: Write .env from secrets (opt
         working-directory: lume
         env:
           TMDB_ACCESS_TOKEN: ${{ secrets.TMDB_ACCESS_TOKEN }}
@@ -7197,7 +7209,7 @@ jobs:
             if [ -n "$v" ]; then echo "$k=$v" >> .env; echo "env key set: $k (length ${#v})"; fi
           done
 
-      - name: Upgrade AetherEngine pin to 7.84.0
+      - name: Upgrade AetherEngine pin to
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AETHER784'
@@ -7214,7 +7226,7 @@ jobs:
           PYEOF_AETHER784
           grep -n 'AetherEngine", exact:' LumeAetherBridge/Package.swift
 
-      - name: Resolve packages and patch AetherEngine
+      - name: Resolve packages and patch A
         working-directory: lume
         run: |
           xcodebuild -resolvePackageDependencies \
@@ -7248,7 +7260,7 @@ jobs:
           root.write_text(s2)
           PYEOF
 
-      - name: Patch Lume Swift files and disable CloudKit container crash
+      - name: Patch Lume Swift files and d
         run: |
           python3 - <<'PYEOF'
           import os, pathlib, re
@@ -7286,7 +7298,7 @@ jobs:
               if s2 != s:
                   os.chmod(comm_file, 0o644)
                   comm_file.write_text(s2, encoding="utf-8")
-                  print("Patched CommentatorOverlay.swift: media?.addOption(")
+                  print("ok")
 
           for base in ["lume", "LumeCloud", "LumeEngine"]:
               base_path = pathlib.Path(base)
@@ -7330,7 +7342,7 @@ jobs:
                       print("Disabled CloudKit store in:", swift_file)
           PYEOF
 
-      - name: Apply JULL App Icon only (keep original Lume Top Shelf)
+      - name: Apply JULL App Icon only (ke
         run: |
           swift - <<'SWIFT'
           import AppKit
@@ -7518,7 +7530,7 @@ jobs:
           if replacedCount == 0 { print("ERROR: no tvOS icon files replaced"); exit(1) }
           SWIFT
 
-      - name: Apply JULL logo as iOS app icon (Lume.appiconset)
+      - name: Apply JULL logo as iOS app i
         run: |
           LOGO=$(ls lume/IMG_*.jpeg lume/IMG_*.jpg lume/*.jpeg lume/*.jpg lume/*.png 2>/dev/null | head -n 1)
           echo "Logo file: $LOGO"
@@ -7548,7 +7560,7 @@ jobs:
           sips -g pixelWidth -g pixelHeight "$ICONSET/Lume-1024.png"
           test ! -e lume/Lume/Lume.icon && echo "Lume.icon removed OK"
 
-      - name: Build tvOS Release (unsigned)
+      - name: Build tvOS Release (unsigned
         working-directory: lume
         run: |
           xcodebuild build \
@@ -7672,7 +7684,7 @@ jobs:
           name: build-log
           path: lume/build.log
 
-      - name: Publish IPAs to GitHub Release
+      - name: Publish IPAs to GitHub Relea
         if: ${{ !cancelled() && steps.package_tvos.outcome == 'success' && steps.package_ios.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
