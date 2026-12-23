@@ -5917,6 +5917,34 @@ jobs:
           )))
           P
 
+      - name: p75
+        working-directory: lume
+        run: |
+          python3 - <<'P'
+          import zlib,base64
+          exec(zlib.decompress(base64.b85decode(
+          'c-oCt+fv*{5PjdT=m=L?!m_v+U$XYb1=tQagg6G{2TZYpG>ax^XB5q77Yf#u&6lL|oJ!fT@FkT?m0$A}+Am3uE-QHf+bU|AOZVyS'
+          '>FzVbx}k^^ghcrP+q317Y<RQ-5e?1ICib4qTXR;k0jd=`5hdQPqKC?~ZiCxWjw@oWOky>FNJ$aKZMC?aDZ02AI{k<#nyV;O4+G*-'
+          '6HzUzp~OL}u<AU*|E94Pcj?R)qkTEE#(H#fYv$pTwY7UxvVFcO4k(w7?6ZzCP`QQbb$=R#0|w=B7qs58PdKN+I_XjaxKO}2s0QJ#'
+          'FQS$qRTR4_6Z}3V0aHgy#M`H`3EBZTHcG&8keQ;@YRzfSF9<A?u`hGMnG^w0)PwW<f#YW!@SB;LflZ$R*K2*Id<Y}aV;+sbqppaE'
+          'VuE8Tx}rzDCPXopAUe>VYTMAB)<3PbT|u><w?Ra(7Y6}V5(q!)`!u3pDzwp_nwo+=y1EWHXhT0DVaWLY*rKd(q|ZXj23G_D2_?oL'
+          'L*k;WjgUB@Awkd3kn7{XRj3PYfcqLwi3*2eL>LOib9J&f`y%or;9^(OphwX~^p4XW3Mmo0KJ{#nLJL3#gQ$?Q1Cnvn!?KXKf#eIy'
+          'Czw?U(}D*_)Ab|kkRXt-N8AGh)_4_^h!{Fb0zgsi9fEM^5lonm{yVv#REXoE6WqnnDB;vIcTuC?gbfv;oCR0EDu!h;^@rz<QVh@R'
+          'K_t4+0wYa+OOxNz<VBjiOke+!Ca=;YNt4qwd7UP2(&TNLyi1cm)8wx-`6o^O{qNWG^r!T6IC}YadiwKd_~QM$_kX;9H5w+P;pu4j'
+          'dNh198onJ3-x=pw-4tkZF^b5MX)G??yZ_+pmDPvetbM!w-J{1Fn@_f$&d$wWTeyDX=B+OcYZ9Q3x_L+@PMj_Y;TUtQ`=*M?>99zu'
+          'RqoM4Q*@fRZxxcI2irAakKsvj?2Hc1nspdlk8&6rQ`Ce@v(^p_;O<>*aZvNEM<S3e2?$nM>7Vn2Ggo+YBU{%EYt}S6qSVM;?>li_'
+          'T-Fn&Kh^<bYP$9O*|Yd~es+F-pa-+FOE(9`geFn}SA=nC=J?hmR8~8MEcO@Wo@qe+r1dud8c6yXs)dmW?P@ysFoRXUj`LUmPCz&^'
+          'M8Y#Oa@Z)lxrr&fH0v<=)JJC19Zx^VL#FtHV7e7#rSxHV+6}ba?PgAl9dfcYbZB|Z80JI{coW8(8&sJUx2$q)<!YXtxod-BurN58'
+          '*=^po9n;$0IUd~kD$m;DQklM`LEW?3Frq4sc<Cobe7_s2Be<KD$~m5D-<<yVROBM})@dIJk4g)gB~FfyDLKm^*adh$93g{f+WHI%'
+          'DJVxDVL?7xapIgY1$nNEi>0{6oNV1J6l*&BF^Rl9Lu4P-a(xFUHhh7<<w4k!b(ymR-=~#7PBza7Ak!D2rd_-|w;h*Ay2>S9)=VK='
+          '+u&##?xStFW1YdyaGV(HJzBzR7Q?A*U<+gfQR(D;Qzo!HrHMB1@ljBDy6rf3awCE07e;m_s``SQf4m-N#w@XGH_h$i6T>=NW7?Nm'
+          'ft4ONvyG2b%wF~uF*TE&DVgnjyi+e4O_C9naiE&jehap1ks{0K)A=#4lCx!#nba1WnaMNMmcy6SRKQpll2MjYw4$-{{OZE+>O74e'
+          'Wg8W%8Y}l68=tV8%hc@VRdF8J{jFt0J2^SKGk@dy1v^f@^$8a;<a1*$5})6}g<2TV4m&jG%K|}h{JVU`(5W}B6faAwfqX13eiE+;'
+          '9O|DH6k8^di186Meh}+Y$*yYi#)7@DV9(#uk9Pfv*Qj>K=#s;y%u_yc8RH$sF?%+aA=~${W{&-VZCoUTt+7&*0~D&y(fHVmQ67UU'
+          'y2zDkjq!tQ2Tv42A+dj8U{qpdCx1-ZYJ^zN$~3~8*FhZM{C`u9FUk'
+          )))
+          P
+
       - name: a
         run: |
           git clone --depth 1 https://github.com/bilipp/LumeEngine.git LumeEngine
