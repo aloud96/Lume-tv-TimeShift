@@ -13,12 +13,12 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 90
     steps:
-      - name: Checkout JULL (Lume fork)
+      - name: p1
         uses: actions/checkout@v4
         with:
           path: lume
 
-      - name: Unzip project if uploaded as
+      - name: p2
         working-directory: lume
         run: |
           if [ ! -d Lume.xcodeproj ] && [ -f JULL-Lume-v1.zip ]; then
@@ -26,13 +26,13 @@ jobs:
           fi
           ls
 
-      - name: Apply commentator PiP overla
+      - name: p3
         run: |
           if [ -f lume/patches/CommentatorOverlay.swift ]; then
             cp lume/patches/CommentatorOverlay.swift lume/Lume/Views/Player/CommentatorOverlay.swift
           fi
 
-      - name: Commentator icon in control
+      - name: p4
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -65,7 +65,7 @@ jobs:
           PYEOF
 
 
-      - name: commentator on iPhone
+      - name: p5
         working-directory: lume
         run: |
           python3 - <<'PYEOF_IOS_COMM'
@@ -81,7 +81,7 @@ jobs:
           print("ok")
           PYEOF_IOS_COMM
 
-      - name: TimeShift studio main pictur
+      - name: p6
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TS'
@@ -108,7 +108,7 @@ jobs:
           print("ok")
           PYEOF_TS
 
-      - name: Apply stream quality report
+      - name: p7
         working-directory: lume
         run: |
           if [ ! -f patches/StreamQualityReport.swift ]; then
@@ -168,7 +168,7 @@ jobs:
                 '    private func tagText(_ tag: String?) -> Text {\n')
           PYEOF_Q
 
-      - name: Apply EPG guide fixes
+      - name: p8
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EPG'
@@ -324,7 +324,7 @@ jobs:
           PYEOF_EPG
 
 
-      - name: Apply JULL Apple native desi
+      - name: p9
         working-directory: lume
         run: |
           python3 - <<'PYEOF_APPLE'
@@ -385,7 +385,7 @@ jobs:
                 '    static let accent = Color.white')
           PYEOF_APPLE
 
-      - name: Stadium volume all engines
+      - name: p10
         working-directory: lume
         run: |
           python3 - <<'PYEOF2'
@@ -459,7 +459,7 @@ jobs:
                 '        #if os(macOS) || os(tvOS) || os(iOS)\n')
           PYEOF2
 
-      - name: Apply in-app API keys settin
+      - name: p11
         working-directory: lume
         run: |
           if [ ! -f patches/APIKeysSettingsView.swift ]; then
@@ -549,7 +549,7 @@ jobs:
 
           PYEOF
 
-      - name: Trakt show/mini-guide scroll
+      - name: p12
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_MINI'
@@ -701,7 +701,7 @@ jobs:
           PYEOF_TRAKT_MINI
 
 
-      - name: Trakt connect without client
+      - name: p13
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_PKCE'
@@ -836,7 +836,7 @@ jobs:
                 '        guard let clientID, var components = URLComponents(string: (auth ? authBaseURL : baseURL) + path) else {\n')
           PYEOF_TRAKT_PKCE
 
-      - name: Trakt client ID injection wi
+      - name: p14
         working-directory: lume
         run: |
           python3 - <<'PYEOF_TRAKT_INJECT'
@@ -867,7 +867,7 @@ jobs:
           print('trakt inject patched')
           PYEOF_TRAKT_INJECT
 
-      - name: VOD source picker filters an
+      - name: p15
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AIO'
@@ -1045,7 +1045,7 @@ jobs:
                 '            // Secondary follows the row\'s text, so it reads on a focused\n')
           PYEOF_AIO
 
-      - name: source picker progressive re
+      - name: p16
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PICKER_PERF'
@@ -1107,7 +1107,7 @@ jobs:
                 '        .onChange(of: sort) { _, _ in displayedCount = 60; recomputeVisible() }\n')
           PYEOF_PICKER_PERF
 
-      - name: Arabic tokenized search and
+      - name: p17
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AR_SEARCH'
@@ -1218,7 +1218,7 @@ jobs:
                 '\n' + helper)
           PYEOF_AR_SEARCH
 
-      - name: IPTV-only login
+      - name: p18
         working-directory: lume
         run: |
           python3 - <<'PYEOF_IPTV_ONLY'
@@ -1283,7 +1283,7 @@ jobs:
                 '                            ForEach([LoginSourceType.xtream, .m3u], id: \\.self) { type in\n')
           PYEOF_IPTV_ONLY
 
-      - name: instant detail pages and lar
+      - name: p19
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SMOOTH'
@@ -1328,7 +1328,7 @@ jobs:
                 '    let batchSize = 6000\n')
           PYEOF_SMOOTH
 
-      - name: Fix inverted up/down channel
+      - name: p20
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1353,7 +1353,7 @@ jobs:
           print("Up/down channel surfing default fixed to list order")
           PYEOF
 
-      - name: Rename Lume Pro to JULL Pro
+      - name: p21
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1369,7 +1369,7 @@ jobs:
           print("JULL Pro replacements:", count)
           PYEOF
 
-      - name: identity everywhere and mini
+      - name: p22
         working-directory: lume
         run: |
           python3 - <<'PYEOF_JULL_ID'
@@ -1540,7 +1540,7 @@ jobs:
               assert 'JULL مبني على مشروع Lume مفتوح المصدر' in s, rel
           PYEOF_JULL_ID
 
-      - name: Sports match sources ranking
+      - name: p23
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1672,7 +1672,7 @@ jobs:
                 helpers + "    /// Orders channels by tier, then score, then proximity to kickoff, and marks\n")
           PYEOF
 
-      - name: Lighten tvOS player overlay
+      - name: p24
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1710,7 +1710,7 @@ jobs:
               "    #endif\n")
           PYEOF
 
-      - name: Phone to Apple TV encrypted
+      - name: p25
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTransfer.swift ]; then
@@ -1742,7 +1742,7 @@ jobs:
                 "\t<key>TMDBAccessToken</key>\n")
           PYEOF
 
-      - name: native theme settings
+      - name: p26
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTheme.swift ]; then
@@ -1814,7 +1814,7 @@ jobs:
                 "                TVTopShelfSettingsSection()\n")
           PYEOF
 
-      - name: Program search and match rem
+      - name: p27
         working-directory: lume
         run: |
           for f in JULLProgramSearch JULLMatchReminder; do
@@ -1874,7 +1874,7 @@ jobs:
                 "                Text(\"On Your Channels\")\n")
           PYEOF
 
-      - name: EPG channel numbers
+      - name: p28
         working-directory: lume
         run: |
           python3 - <<'PYEOF'
@@ -1906,7 +1906,7 @@ jobs:
                 "            VStack(alignment: .leading, spacing: 3) {\n")
           PYEOF
 
-      - name: perf image cap Arabic search
+      - name: p29
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLPerf.swift" ]; then
@@ -2207,7 +2207,7 @@ jobs:
                 "        }\n")
           PYEOF
 
-      - name: professional rating badges a
+      - name: p30
         working-directory: lume
         run: |
           if [ ! -f "patches/JULLRatingBadges.swift" ]; then
@@ -2252,7 +2252,7 @@ jobs:
           ])
           PYEOF2
 
-      - name: Nowseen numbered trending an
+      - name: p31
         working-directory: lume
         run: |
           python3 - <<'PYEOF3'
@@ -2289,7 +2289,7 @@ jobs:
           PYEOF3
 
 
-      - name: ratings row never silently v
+      - name: p32
         working-directory: lume
         run: |
           python3 - <<'PYEOF4'
@@ -2331,7 +2331,7 @@ jobs:
           ])
           PYEOF4
 
-      - name: smart engine selection for H
+      - name: p33
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSmartEngine.swift ]; then
@@ -2372,7 +2372,7 @@ jobs:
           ])
           PYEOF_SMART
 
-      - name: picture engine choice from c
+      - name: p34
         working-directory: lume
         run: |
           python3 - <<'PYEOF_ENGINE'
@@ -2394,7 +2394,7 @@ jobs:
           p.write_text(s.replace(old, new))
           PYEOF_ENGINE
 
-      - name: actor page and hero rating p
+      - name: p35
         working-directory: lume
         run: |
           if [ ! -f patches/JULLPersonView.swift ]; then
@@ -2469,7 +2469,7 @@ jobs:
           ])
           PYEOF_PERSON
 
-      - name: sync theme, background sync
+      - name: p36
         working-directory: lume
         run: |
           if [ ! -f patches/JULLSyncExperience.swift ]; then
@@ -2571,7 +2571,7 @@ jobs:
               "#endif\n")
           PYEOF_SYNC
 
-      - name: QR receive on first-run Add
+      - name: p37
         working-directory: lume
         run: |
           python3 - <<'PYEOF_QR'
@@ -2638,7 +2638,7 @@ jobs:
           p.write_text(s)
           PYEOF_QR
 
-      - name: barcode first on TV sync set
+      - name: p38
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SYNCSETUP'
@@ -2687,7 +2687,7 @@ jobs:
           p.write_text(s)
           PYEOF_SYNCSETUP
 
-      - name: EPG live programme colour an
+      - name: p39
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EPG'
@@ -2725,7 +2725,7 @@ jobs:
           ])
           PYEOF_EPG
 
-      - name: Chillio-style rating votes a
+      - name: p40
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CHILLIO'
@@ -2872,7 +2872,7 @@ jobs:
           ])
           PYEOF_CHILLIO
 
-      - name: movie and series tags
+      - name: p41
         working-directory: lume
         run: |
           if [ ! -f patches/JULLTags.swift ]; then
@@ -2983,7 +2983,7 @@ jobs:
                 "            JULLTagChipsRow(titleKey: \"series:\\(series.id)\", title: series.name)\n")
           PYEOF_TAGS
 
-      - name: smooth channel focus up and
+      - name: p42
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FOCUS'
@@ -3075,7 +3075,7 @@ jobs:
                 "            if target != sync.mirror {\n")
           PYEOF_FOCUS
 
-      - name: iPhone commentator in contro
+      - name: p43
         working-directory: lume
         run: |
           python3 - <<'PYEOF_ARRANGE'
@@ -3173,7 +3173,7 @@ jobs:
               ])
           PYEOF_ARRANGE
 
-      - name: iPhone player controls ancho
+      - name: p44
         working-directory: lume
         run: |
           python3 - <<'PYEOF_LOWCTRL'
@@ -3202,7 +3202,7 @@ jobs:
               print(f"patched {name}: controls anchored low on iOS")
           PYEOF_LOWCTRL
 
-      - name: EXTGR group directive in M3U
+      - name: p45
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EXTGR'
@@ -3216,7 +3216,7 @@ jobs:
           p.write_text(s.replace(old, new))
           PYEOF_EXTGR
 
-      - name: live favorite lists and fold
+      - name: p46
         working-directory: lume
         run: |
           if [ ! -f patches/JULLFavoriteLists.swift ]; then
@@ -3331,7 +3331,7 @@ jobs:
           ])
           PYEOF_FAVLISTS
 
-      - name: content management tvOS cras
+      - name: p47
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CONTENT'
@@ -3412,7 +3412,7 @@ jobs:
           ])
           PYEOF_CONTENT
 
-      - name: compact Next Episode card cl
+      - name: p48
         working-directory: lume
         run: |
           python3 - <<'PYEOF_NEXTCARD'
@@ -3486,7 +3486,7 @@ jobs:
           PYEOF_NEXTCARD
 
 
-      - name: easy sync/reminder fix
+      - name: p49
         working-directory: lume
         run: |
           python3 - <<'PYEOF_EASYSYNC'
@@ -3545,7 +3545,7 @@ jobs:
           PYEOF_EASYSYNC
 
 
-      - name: first live category/rail
+      - name: p50
         working-directory: lume
         run: |
           python3 - <<'PYEOF_LIVECAT'
@@ -3759,7 +3759,7 @@ jobs:
           PYEOF_LIVECAT
 
 
-      - name: live audio track switch in p
+      - name: p51
         working-directory: lume
         run: |
           python3 - <<'PYEOF_AUDIOSWITCH'
@@ -3851,7 +3851,7 @@ jobs:
           PYEOF_AUDIOSWITCH
 
 
-      - name: live pinned recently added s
+      - name: p52
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PINNED'
@@ -4123,7 +4123,7 @@ jobs:
           PYEOF_PINNED
 
 
-      - name: coloured EPG guide blocks
+      - name: p53
         working-directory: lume
         run: |
           python3 - <<'PYEOF_GUIDE'
@@ -4330,7 +4330,7 @@ jobs:
           PYEOF_GUIDE
 
 
-      - name: favourites panel UHF
+      - name: p54
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FAV'
@@ -4635,7 +4635,7 @@ jobs:
           PYEOF_FAV
 
 
-      - name: watch history held touches s
+      - name: p55
         working-directory: lume
         run: |
           python3 - <<'PYEOF_HISTORY'
@@ -4691,7 +4691,7 @@ jobs:
           PYEOF_HISTORY
 
 
-      - name: favourites panel tvOS-only f
+      - name: p56
         working-directory: lume
         run: |
           python3 - <<'PYEOF_GUARD'
@@ -4722,7 +4722,7 @@ jobs:
                 "        #endif\n")
           PYEOF_GUARD
 
-      - name: Claude live browse
+      - name: p57
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEDESIGN'
@@ -5194,7 +5194,7 @@ jobs:
           patch(rail, '                    title: Text("Recordings"),\n', '                    title: Text("التسجيلات"),\n')
           PYEOF_CLAUDEDESIGN
 
-      - name: channels sync first with hon
+      - name: p58
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CHANNFIRST'
@@ -5333,7 +5333,7 @@ jobs:
                 '        }\n')
           PYEOF_CHANNFIRST
 
-      - name: live sibling failover on ter
+      - name: p59
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FAILOVER'
@@ -5453,7 +5453,7 @@ jobs:
                 '    }\n')
           PYEOF_FAILOVER
 
-      - name: Claude iPhone live/home
+      - name: p60
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEIPHONE'
@@ -6243,7 +6243,7 @@ jobs:
 
           PYEOF_CLAUDEIPHONE
 
-      - name: Claude iPhone wide/sync
+      - name: p61
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDEWIDE'
@@ -6635,7 +6635,7 @@ jobs:
 
           PYEOF_CLAUDEWIDE
 
-      - name: Claude design complete surfa
+      - name: p62
         working-directory: lume
         run: |
           python3 - <<'PYEOF_CLAUDECOMPLETE'
@@ -6846,7 +6846,7 @@ jobs:
               s = s.replace(".lineLimit(1)", ".lineLimit(2)\n                        .fixedSize(horizontal: false, vertical: true)", 1)
               p.write_text(s)
           PYEOF_CLAUDECOMPLETE
-      - name: provider order/commentator r
+      - name: p63
         working-directory: lume
         run: |
           python3 - <<'PYEOF_PROVIDER'
@@ -6896,7 +6896,7 @@ jobs:
           ])
           PYEOF_PROVIDER
 
-      - name: Claude polish 156
+      - name: p64
         working-directory: lume
         run: |
          python3 - <<'PYEOF_POLISH'
@@ -7030,7 +7030,7 @@ jobs:
              }
              /// Warms the cache for the slides on either side so they appear instantly.''')])
          PYEOF_POLISH
-      - name: sync sphere background
+      - name: p65
         working-directory: lume
         run: |
           python3 - <<'PYEOF_SPHERE'
@@ -7046,7 +7046,7 @@ jobs:
           s+='\n/// كرة نقاط شامبين مرسومة أصلاً: حواف كثيفة ووسط فارغ تسكنه النسبة.\nstruct JULLSyncSphere: View, Equatable {\n    var body: some View {\n        Canvas { ctx, size in\n            let r = min(size.width, size.height) / 2\n            let c = CGPoint(x: size.width / 2, y: size.height / 2)\n            func h(_ i: Int, _ k: Double) -> Double {\n                let v = sin(Double(i) * 12.9898 + k * 78.233) * 43758.5453\n                return v - floor(v)\n            }\n            for i in 0..<5200 {\n                let y = 1 - 2 * h(i, 1), rad = sqrt(max(0, 1 - y * y)), th = h(i, 2) * 6.283185\n                let x = cos(th) * rad, z = sin(th) * rad, d = sqrt(x * x + y * y)\n                if z < -0.25 || d < 0.40 { continue }\n                var rim = min(1, max(0, (d - 0.40) / 0.45)); rim = rim * rim * (3 - 2 * rim)\n                let hh = h(i, 3), dot = 0.6 + 1.4 * rim * hh\n                let p = CGPoint(x: c.x + x * r, y: c.y + y * r)\n                ctx.fill(Path(ellipseIn: CGRect(x: p.x - dot, y: p.y - dot, width: 2 * dot, height: 2 * dot)),\n                         with: .color(JULLDesign.champagne.opacity((0.05 + 0.9 * rim) * (0.4 + 0.6 * hh))))\n            }\n        }\n        .accessibilityHidden(true)\n    }\n}\n'
           p.write_text(s)
           PYEOF_SPHERE
-      - name: hero compile fix 160
+      - name: p66
         working-directory: lume
         run: |
           python3 - <<'PYEOF_FIX160'
@@ -7058,12 +7058,19 @@ jobs:
               s=s.replace(old,new)
           p.write_text(s)
           PYEOF_FIX160
-      - name: Claude panel sync favorites TV home
+      - name: p67
         working-directory: lume
         run: |
           python3 - <<'P'
           import zlib,base64
           exec(zlib.decompress(base64.b64decode('eNrNPWt3E0eW3/UrCmVO3D00jSQ/MCIOAwYDe0zCsTzM7CIOpyWVpB5a3aK7ZeNh/IEEkiyzX/YnzM5mwrDJcMiDbPJxf4X0b/beW9Xd1Q89bAMT52BL1VW37q2677rVsQdDzw/Z0Ar7jt0yfG4EB0FpuCEbzFvwV1vaHg342ds23w/O3nKsA+6f3fQGA+6GVuj5H+9xHxrNYN/uhkv6hWBjaPrc6twL+cNQ00sd3mUNDQAaLt/X6yUGPz3Ha1kOC+hLUDPaGz43g1HLjfoZgdH2Rm64UTW6jtUL8HlDp+52l7VPbVTrQ992Q21p69KN7SUDht2pr1XuwvQHgckf2qFWFd2DjaBGOOxontOZhgMADUyaEXvpGwAfBgIdQ8dq83jkBZ+HI9+lITDlxlLTXTL/4Nmu5i81g18vnQY0edC2hlxzzCD07aGm66zr+cxhtssAjBkMHTt0bJcH8KiYfscatDoWG9RTCzGDeoBL1BsqDVOWogGowuA9K+SMu6MB+5ffbm9fGg4d3ggPHM6aj8xfX2y6zUMgzVhamtn3USkAFrDbrDty26yt3WN+/YYbGvdYT/5t4V/9zIebnuP5j+i3ZgY71y4Dq3XqV7xRy+Gar5+tra4aPZ9zN2rribaWM+JRU4ua9MNoUocj47rc2Whr1YpRqxjVFd0IRn4XtgzaoGF51ait6Ubfsn1ccmhcWTHOVYzVFV2FEvB2aHsuwlmpGtV1+LeKoHjbczuWf4AP1s7DA/h3bi01tN23BkOrR7BryzWjev6cUa2d1w3H3qM2IAKGrq7rhgWT7PEt20GEl9eM5WXAOQXMardBqDZimAaRt+uhPMIH8fWyF4beQLSkMbGHBFyugIENlz2/w/2NaAGAJAdo5R3qmCBUOixF+wxcO2qHtNO7+7Z72fKDOor+o9Ke5bM27mCd9nEjzQxmjDV1bHmdg3rgDTijwdcbodW+r1mO3XNRcdTNFpFhBEOrbbu9+rL+qLQDvNvhnR3A0HJ7sONtz3e5v2N17FFQr+lmF1DVCAX47FsDru3bnbBfXzX63O71w3qtpr8BKMBGh4ewJMD9AE5bihaNXWREubnft0Nueoh6eKBVzJVVndVZbj2i5Qc5UkBMW7Y8hGjXBBb46XeEKKs2XVbwo8NESq94zvffZ6fsYMtrjwLCYJnNAAEMqSi+pdmryUDGgGMA2ToD1eOGtjvyRgEiMmdgdaV4IJFqggp1+NVuFwZrKuZVs1JD5M0KTjGr23LUjQD63v4NmEUuzOa1LcezQrbBVtcAzLSHKyupwdcFc6gdasnogqcrs+deX58x91plztwq5vmnyvBbVqeDAqY8rUm8Cx5V18XASBugYpnSs5YyD7M6ltROIVg/3rD/yFN9zhk4uqgZrGKueTUF0et2Ax5mO9XWCeRN272eWreawfgeaKDrmdVcWpjw9UUJX59POJiBIsJrxYTXFiF8pZjw84WEn48JH4ATs7wG4jywHmq19QoQSU0rShN1dEFjwsjf7mxr6OEgzSPfadBH/aLZ94KQXbzIypOn4x/GL8ev2PiHyRfjF5NnZQApBysP/zH+avxq/DU+FmoOTZnDwbp1oCP2N+3g6mAYHoBg+9Y+yDU2oqpL9Sw3m6NHtcra+mGzqU0dpste5w9xOvSFyJWTi0pujHQGroMLy/0m+DS0cXUmKCTnCMeggyQ+nT17lk2eTj4bfzt5MvmEmGM20CxMg93D3c60gfcW8sGNgdWLG3V25kMWG1Vwv25nzSozYUE6Yry0rKymQ89tq8UdjabIgFa+6CWzC7oYPDRq0wJiLcmIBtuXesYM+MBukY+JA3ze81HZk9HSMjZMEq6baJi27QF4o2CjdzE0iEjWZ0y62AzCS8vMcSiNOzCvVK+m7XZtF0y2wQpWDEaUSpm9lLKxaQ2DEcwsfYdiJ6C6pqNRyvSdYtL1IwA+vwDc2IuQgAUL4o9cBenasGpFxAL48x4EE16g2R83dBhgzB4kO4d70LuEotdFcwvuIchey/IzI1ZWcFehg4WeO2yi59709jiGjZbbYY9YB+KhEoAE0d3ALeiG0Dh0RhAVscPkgY/g4AmoIvnosPQedzt2t5TGXgizRlg0pUPH1sDJiDBarTX1vM+DUpxrM1sj8E1dWtmmpoS65GFcVh8CzAKoOiyIlm8WIyHCIkJhUyForEbL2KwBDRgpWkYLY8U74HeGfKjMfttzIA7XzlTJ+ZnycBUYwJg2dNZIGlhS0RVQQMOAxzaI4AOfRzByTyrK5OmHU0dFgzITg2WhXttgsRx2mnW4E1o6+zVyoukLzxK44Sx8B7BTe9cyvWtgwu6K6H9Hg3XWU9GwUNQHblvsUzOvpiOPus4ue54DjN+1nIAbTRetgjkULgAwhbnHfQjLLMcAP7cJlJcUhyEzzcKzlEAG8p5exShZpGHr7DeUeQAQTCNDcduzOzmLISeVhiAaKv4Wq3/pnhSq/7TGnaVwFeTjjzBCrpmWWrFEntOaqonCnpU3VEW2C35QyvVaSzq9x2H1FhizXFPHoIoR+1agLUsi9dDZBsuRntbA5l3fsp2C9ttAY7q5RMhNA7dcKwa3XikEt1aRqjEyW3I3aa+XdRO3TKO4qWCXY+9U2Wexx3IrhKvRVH2NZoGzsbzW1EUOCUw8913LaQgPoDjebB6KRV7MkVlHTwYzYIC/7zkO98HJu0RZDLARIp0hpxNG5JTPMaMSxL7gIyZbZDfT7mhl2bTrDcvS+Jx6MLLb9zf7luvCBimjqT2ZIuCW3+7L76UWiEoQIVDK0F+SSip+7PYwCRh9PUw2TUlJMPrDzghuRY1W7LrQphaNk1wlPhEjTQFAc8fmPxJLmlYRuIJJULsxlh+a7J/EQU8ehYhI9Iyw0os0geTxefOnVQVYb+Ak4S82M0Z4G1bc8q/5gBiQ39RIbUMQ493nIlPTzPhVTVOk5JqRO9bUKk1zebWpGyyVj1FwjFg6xjnBJ+u1iawebG6dzcuzFKdL0LES6Xc2L302DUQptQDT/NU0uXrCrgmd2R+pZfqw9TjWFGpFm2E97Ie8gypI63u+/UcYbYHaE8aPRVwBmsofcfTVj+zeF+iYhBFT0RJ6w6X5pB3bTB6FUJk5jfEjHahmZzUZTpUnz8Y/QdTyn5NP2PiryZPxf00+K+tvPKBLIo3S4VvfBdWMRYwUGTJz4LkeDuCdK3YPllZd5qpUS0XkJ2mTnK2bCbMWZScVgS6O2MCnXUiqpyRB9WbGWkJQSjv6Df3+O5t8QR9ejL8f/wN2/QfJrTM0TZLqPxFiiro5JojZ6iY5+VD1zTJaZcVjLgPlP0+eAeWvaF0mTyPGB/v9CEYGYaON/sEuTOSy0+BpscMjr+nSUnyCh7v+G+Bb8N4jL54OQ/q+R+ksJZrapDbqawZ9y+cdwYjHHi6wLhieJRNigXkqed8O+5dce2CR+wJhqO89PDADCUQrB+GoY3voB4Hwum3QTiid3lDE3Yfz1OIJwWOSAF2uHte8bj1LH+7sPcyU2W5p3kSKQ5efiYwuRfKwZKCL/SDcof7zjJpIaEAo+asEhMH4gxEo7jqg1eEPMWdRYRcl2AawLOYdwb0piQRLAXSFrz2X37T8+7sUm5WSMJDStvhEYRR2agMBsz/9KXl8y26HI5/LR2gnIogWcHHx/r216VPxqkg84xaqGDE0H7PWNFlGPdqaLc+/arX72iXftw60yL3Hw2nug2SAXUDVC1g3myZQgPiCj48OcnrkyLUfjPjOwuPTTua0HzTETY2S0lfsYAiK8iPKRwEU/6BpYgYaM0bkd8aGpalVoxzBIvAl0Qp8Ad4QLCg5UT95MH8ULyUdlLVF4PQRJfs3GKFHxANL/rN8lfkOa1ResRgdlDDXBK7Yoc7K+9YeB4wGREkaMZOKG6TLFIc6ycIayhmSPj0rMpdJFsafpV1IdhLEYicwEXh5ABWLrXoggsYrHYXX1RRVQqQ6ICWvdXZH0UU3+cDzD64icXeZKFMIOBnEBg8/EFm1D0H/idqdaGpMo0OADiuBnU2MdP1Q+1XFTA6zZCPv0Oqk8nd5GbwnlrfOijGLpRPrYTApJ+YQ+QyqQfHbgHGcNPBGfpsHQgFq+33uA4M9Yip6yY4mTYeo9CWdWS2kwQy0+ciFOKM8i0u4AhxxewCb2AMr7IPHyIEz0FkU/i25xUG8jKdoBDKbBcuklRn4Xu+/zzKtJrReLDzuAwWrCZt5GgLKMtjJHMIRsosyTqGEz5QIcPC4NXgHIl06gkwvjvG7FOJUVUg57XYrnrQ45i3U71kgC+X8xJHFYl2rUYA2gDjHFueCgVZbFcUiqcblSmWaTUcDtWVzp9OEQOOr8XOg638YUPMZm3wy+Qxa/p4JOpom/geeJhY8guPwK5EVJF9Ap7OBoN3nnRFYJXqAp0a5LFH0kw33gShpNAmnBVEyzQQfBZ2ZPgFFd6oDroxLfG+WpkU4cZ7bGLXAb0BXPO9dyzSqzKwmUJO0anQqgXriu/E3FMUl/fBwvyx8xSP5M1NEobpeLALo8ygHf7PO/TAkPJQuRbaGgIrf1ESwqqNkcWW6fiBlWBzP6mzCtx5gzINiWzgV/IIFASDtWLqZKknApf8aBPUlcBPWahgMo+wfJo/H3zD1EXEcxsrQ61NG/PbvDDT6V8CT0FLOFBeUu7AVoMXwzLqsR/sc9L39y0QEGofxlxBxPwYIf4m4OJ4NzUIZnr0ALHLPiIgYEoR3PcxC6BeomDeZ4VFmTYWePKFz/DY5K4O+9JjHP8Eqv0ariWU5bUHOwe/AhHr7hmSJhEhRB6zrVMyAg6Z0UPZ28ufyzPoPXT9uJcai2htoTQdpOaSHPoewJEO9rqO+iNowP0DFUUNyAaMwVgI5uAjRHNrRqDt8lVwpXDEa9ig3jIlw95DheR0JT+55BPFC/IkWAM/xKhdUHjyIzpU00iLMwdIc8O5yqd7qml7olRCOF9OyxWJZK8t8cM6dikkmv0qfaQrSG9hA188HdKfjAlZhz/dcczQkVKKvsD1uGWtxjiQwK/p0ZwRgLSpLSQoDsRSSJfY3J1PtzNYk4iHEJ3q+6wHiemx235bEpMUgh9zcdAVwMPnWhvQXUSgiLmdDG5mM2kEVxuzHpKe54+0nT0vHWOyFnFfhbcBSgJkXkhcn0Ir3gp1hVaM05dkHLLVBADAtg6fnCWGJnJOFoceJaMFA0jR9C17vS6Zl2QUwn85eYNqeAzc9G/9dJ4N2JLx/cR5RtJDF1oZ9yNKae85KkvBlzT6t7xT4ZzLwZy2wxABWeKXyS13J0izXMK55Q3m+KvMGTS2gzIHMMcpyuOR0rll8PBdXchRVs+VrNjBb6QMCzersxJ/AJQqvFzv5W/lFnW8uljVUShOOUm16BJZYJPc3D4u8MT05Zgtp/YQLdJFLSJc5zi8UmFKzNEtA8zWF2WPkNwkUpNzxRuE0mLE/MBWArNGajdO88bXjjc+ktRKfREBb0IHJg55yNr6OcLNgxJW1hWGsHgXGtMzdAuSpZdU5sOlqg6VMpYCsM1UzXlRxGsirnnhj1ASRtAejQQPvMW1ZbZCwpnancua8efc0HgmB0Ad6aWju+0C/uE8b6Bfk1c+hFWIqRmRcQKgeTL+0CxI89FzMm57dtls+bNdZJBQP1q4+HHIwJy4IaHSBN9x4kLvAu1t8eTaM7qSGysXTzPVUOmJU7qiGM++ohhth7tZtaVdVwP9GZgSMxPTKLnG7TxwT4I1T4p86q5jVCrjLgqdaMMX9u+ggW354y7OFPfKGBuNuJ/ouLinqqamilWsMMSuv6SaeVoaizl3h0eXVZNhhprz+7WJLKhaWbCaiqUK6ZawojQrl4YtKx7qspDkCtIoKrZKCtorV3kdEbga4oyNXqyrQatVi5HIXIaahEu8w1QkGgd0CdyY8uCoiMa3dt52Oz10qgRm0yOoUXrSYD7/t2BArQbx3rCnx1GboUCK1rBZBdweYn/hoNGhxsO3+wApDivOjPvDcdOmpuPC9wcwOb9sDy7lAz1B1YsV5gw8tn+oCYAqjnBrveKjd4ME2fdDsDuBpd23u11mZu/d+27h36+PGjd+Xk2nlERPqH3FfHvwMOQGMYeD1DawhJZt9LOQuZU5P6HALJrwB64FdsFgTicVSekBI3FrTur43qLOPGoJ6bc/Cq+bMxWRSKetWSYSiO2ZreMesq9wlSw04LBUMFQd0Ap1EL9C7A2BXM+TBLpXCmsHwRDB6MUByUIG00MLzDjj5iIBZXgISo7cGMNxrg4UwXr5CganvUCh4g4DoyP2ltD4GXVxDcZAkdHgI3rpyrQ6vc1C1iIaf8Ao0LJCWadXZ//2IGRQxWi8LPxZpGIFbCkqP5BZ6Rhcg7gLRd0y8Pt+gdEGAaxInXAxmDrw9iH+o9fHkGUWHmLw00FPzoydPx99BiID/8Nndkrp4wajbtR/CNJKi5LgSI05xjnkq/yzO+QDpWD8S3kEC79JlxzJRX85y8BtZMuxAGMPioSg/UP2BMOcPkLkFHxvom+oQbMPq7t4mJ2DL2vMQ3LYdhEHsAzDUC92cG7BFNpkt5gdgIVC1zlQ+61p7wKmxK8DSvgDLOQOARNodoKlL7zHY9S/G38TnXpPH49dUxQex/pPxz/Bh07FGHZDn8XfjH/Hw4Adof84oz/0pnps9Hf9j/Hr8avwfbPw9tD2Fgc+w/QlyDDx7AdHmV+NXpS3pgyZWuXJetRnn18AEsSX1zRYMX23BqhV6gQUTb7VgNfmVXmjBqiv0KgvYpi1tKV0Rmb9XuJIpNo9KW3OFlFd4ANHctJptMdm8IvH1wqrNJCmgFuPHtaDpnMHxphBEHa+G/Y2iN/XFBFuZaCsOVKMgtbjcGK9456/UILBkj9dWC/IumQCDFUcrctNRSBtxMDYTWC1NTNfzQtcLeYacNIh8DJVlU2DnGTXXtdXCgHrOJAp9qQuuCfL4mpGChMFii5nH8twCWBatphq1LKWSJ4Ahyifv3AJ3w8YYjGJFtYuqhXcgUo9SPgA2pf8WG4Wkze2XpG2ono8mew+V5GOhGV+g7gPl+WL80/j5+G+oWFFzPqaPoHm/BKX6FZbzKLoTVOnkC/jyavLp+Fs2/iu2jl8zePQpwCBNWvCOmSxqdaakl6gYDDjq6OPElolSsKLblIKJqPNlYCHQAW7X7o18Sxypp77Smi7WVb28GX2SDEtvK0gPVTDeVJ8Ioo8wIGFQ8TYjlWIxex+Y2kHGzr7FhtWnvNOmck6K86yhWua9NlJY49Z6qlUkaBYzRHhlcqamL9D4SbAEA0DSGn18EdfxJlrMHlVXToDlSa9SpB2A1Nt+0ntWpEbTW1PoMsyASG/X0VnB5fnUO3nSg6K38px4x6ZcThE67AWpILoaEl3toD+KUye8PFB2oK8eIy/63r54P4bdRjErt22/jRlFxwr6WEcl7meXEQqoPADyl7Iq6bb7kYfus0KYsjLH0cbEe78YrGJIBTYpfSSRQRl/x4jifQ46BChSkjJWlb3kAcKNK9FBaSkfWx9nWQsOUX6hGMfGQ2RvZi46/khcIHgKQB56F3MIpXISb3E93z0ymaV6D+X++fg7Jq9zgTsCovEt5QpEtBiFjvAHK5G/GP80+VyohJdYvzp5QqWV45cCwpfjnymJ8Akqisy7AOhlKOrtZDwea7Q90GFJHaRe8FoB5cL0MUHJDqKGT8vPQTZWyTN6LtbOQ9ivfeRh9q1NjsMmx7SPCaG9NXJCczhqATf3wZp06cbUH0aO0+h7+2qO4Jbdvs99uflAR2oOpXoUug8uylqUKHIvyNXBo+jCEPXYEIVW+RTcLLS9IKRicYnyDg9CiCSujewOlzeKvNYfYKnkXaziZJ3CfW9jsWhDlNc1Tu+OGVllWpOKt8rY3wwKB5SlwXhb0AVzZaDnFnkGYD/bt4yWpJvJY7FMIqsrUQmgb2+BbNbVW9fw3zXf7oh7g7BZqXxWL5fPunbCfFYPKXoTGa1rWaVuhlZwX8PKLhL06ApkXupOxrC5XaRayntZQaX9F+77pmPZgyDacbz9NSP5PZ0KSuI9mzwVWbenIiX3DapkoaSjunZS2zu729AZHDjQ16SpUwVBGF1SwzPM9bLxlyKP9xSHfC3VOAJHU4CzvIKoFV3DP+dXXe56x/blKz7EHRvuBxC+93xrMOBBgW6iyMtyO7dtPxxZQldrsCfePp2936ALeblRh8Wb+W5xiApai8Bhcc5VYN7kGnUhDSCdcySZxESwAPTuLy7LRAUeCwzTktzPSfL1E0oyXfV+M7np6H4G8tgXWHgmOBCTJ8CumFWZfIJ56lSPF1Sp9jKRCXI+vqdQ5kdMrIDXgpBfjv9KRfgIYPJ56fqs0iQsqgx2xBvUSnNuDdI5JNYj/J59uCFWY0s0WQ9/T7WXURf8/iFrgeK42unxOZDxB7tiJbbdwlKvhboT5A1lxpmjDqc+leyd0IfIf5CmD0k+rdCH3z9Q6JsupSdYZ7GI2WUGNPAEWN2Ld7rQMOM/d6F1ZGi64pLgFi3tRXZGvusK63cs8AvCLaxs4zetHvwZdSiXNbuH2MmpE2SxnQ8PtNkc3ScUC+kFsF9g4L5mdFUGpLyeEfJn458wYMEy2Nfjn8c/ol74evJ5crtLuYWDauM7Ovr6HMJ/YRPJtr1Cw4rnop+BDX2SjYLSthJPv55j1IPdPoNu/yvSI9JGopoBjYT5BWFKIU5KG1OprBCWWZqimGtvQjPX3oRqBlQWsbUA6UrUYNDXYJveT1nI/fuWcz/4eBQWOUPZeoai5+QFsHePl7DcxUsSYIUGFpnfoTdz3oU4Tnh8V12sqcHX7Z7SEgTefz+NXPxKz7y/oUCmV3seCzSNjAJQdjz8C9dkEexwIC3dQoJP2AvpfzX+G8ls5BCADnhC196+BT2A1e/PwdOlo2zUEq8xPaGeTKNsgqy/wvbnePwCwkne7/cwmKT2U+yNCU+SO0LjXtd2MIEQ9vFtarYfSBF8kHXB8Iv0rdLFf1TF4/lqCC8g1UsKo6ZE+IOsBId46C+QIBlexf9PR05qZ0ku4Tx7veUUekkhXDiW+OvSMPIgDXZHI3gprtkU+Wf0QbWi/PTA61DJkpYtmRAx8i2IcMlH12Ty9ojgubtn+x4VYmvNpiyZMgorpiwIyBcBYR14I1VfCI7e9VCsTkqhfrdgmW96HZAc+h/EYEp012olK14SJbOyCIrIs/+IybvyTSrmKdMZG90qH/8VrBcm3J6Wo5rbwoENqvVRBqolP+MXswdjlMF2b6vTPkeXXYB5DgDAKJdn0gn0bdMaL0LldW/A1ckUXTCHSvzf86SW5xWdYbymgUXowbrs2W0enMU56ZdAs8FDTMYGi6ArXrPhHLDfCdmK5v+eVNBL0FzkdDwd/zfF5Fhh9YapEMEgkbB7G/802lhHk0Ne5O7LV6hSKsjdPrbdrmeKcxMxu+wv9S9q3x8w4ztnYEybcu6/jHU+ASw2D+h6pHwTDp2/J71WpvRKIGYvbKzhC/eL3/HJ8r3PrU3rHc+QNo9HuCCeezECnopsez1PK3JZTgBYue0Tv0B8eU2fjUBM3yX3gI4NZb3FyAl9a7dvuzfBYfdty6GFS3cqOhBVjr5rtWk6TmFL/LXj7eflKTqX2wKr+a/eCEszl5KzusmniqiIe01RR0JUXnXCfsoeTqsQX44rxJWq8RX9rrRBLBmYP4dPl5YrHBldYLvlgUT4m5bfuclBptsBFWXi+t+g18ISQ0adqzU9Q5d4t3+BpaHCmzxw6r/lUYGMxJ7g2AFpa3GMvZlcLTI74m6znIjJdxgfb8bC3Z7mOLxTW2u8oTkx2yuKIhti/7U34QX8P+i29sQ=')))
+          P
+      - name: p68
+        working-directory: lume
+        run: |
+          python3 - <<'P'
+          import zlib,base64
+          exec(zlib.decompress(base64.b64decode('eNq1VE1r20AQvetXTELBEgjJpoeCW+EYF1NDmoQ45JKGspZG9uLVSuysrJgk/70j2W7sWm1JaOciRjsf772dHZkVubFQCLtQcubTmpwi2nrBFX/dznmZYXgrsaJwlHO4Rm0pvBArORdW5jq8uZ3KBGfCXAupAqpkajveR4qKwKBIvlt8sK7nFEIaiu4ccE9ha2dTKyxCYeSq/q6EASXITjRxvXEelzS0ffjMZ4Nv+tR3AN6WuksKwxCaM6iYA2ipIDV5BrLJArtAMEwB3JRLAcWmnHn95rdmDod1lNCJ1HOQ1ASQyBCyfIUZV/Y5foUGhAb2zBpsDqRFATMRL4OXOi0k5qIYM6RaSYggFYqQqXv+vmw7wwdpRwuMlxx5I2gJj3D2VUg9jG1umNSvmu3ssEfN+LLS1Ajzgu0VTdrR/exWCpPASZ0bSBoJHaNSmPiQ1g0xgShqbgKZKhc3aEuj4fkYSW3PUC2kYrnXZDFrIE9ooq+ERtWecUBvT9JWZf4L5tpk2gqZc4+mljHWY+t6/06D1qF6jVjHN6zQQpxrK3XZLAEOPmISZDzyj1s2gZUZTrRFsxJqKllR913Xg0/wngkNBm2ofi9N2/21INrn/fQE7hsR9rp7EL1DjH+V9o8kWNd7J+V3lKvE11jxe4JmT/ad3dQEcV5q63KAdxL1+vWyYLczvBh9ubyG8XBy3vH58K7/oXvPS3dNQf1i3Z7XVKCIeAkXSjCZbQ/exEFlpMXNYib2NyXTzWY0LEkqHyBfdjznB/fx04U=')))
           P
       - name: Clone sibling packages (Lume
         run: |
